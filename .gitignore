@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 aurora_notebook_build/
 .ipynb_checkpoints/
+build/
+dist/

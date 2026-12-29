@@ -190,6 +190,8 @@ talk.onpointerup = talk.onpointercancel = hush;
 talk.onclick = () => { if (info.voice.state === "missing" && !talk.sure) { talk.sure = true; say("Voice needs a speech model: a 108 MB download from GitHub that uses 124 MB. Press the button again to start."); } else if (info.voice.state === "missing") { talk.sure = false; say("Downloading the speech model."); post("voice", {do: "install"}); } };
 talk.onkeydown = e => { if (e.key === " " && !e.repeat && info.voice.state === "ready") { e.preventDefault(); talk.held = true; post("voice", {do: "start"}); } };
 talk.onkeyup = e => { if (e.key === " ") hush(); };
+$("update").onclick = () => info.update.state !== "available" ? post("update", {do: "check"}) : info.update.installed ? post("update", {do: "install"}) : window.open(info.update.page, "_blank", "noopener");
+$("auto").onclick = () => set({auto_update: !S.auto_update});
 $("focusGo").onclick = () => post("focus", {on: !info.focus.phase});
 $("work").onchange = () => set({focus_minutes: Math.min(120, Math.max(1, +$("work").value || 25))});
 $("rest").onchange = () => set({break_minutes: Math.min(60, Math.max(1, +$("rest").value || 5))});
@@ -298,6 +300,15 @@ function render() {
     for (const [id, k] of [["work", "focus_minutes"], ["rest", "break_minutes"]]) if (document.activeElement !== $(id)) $(id).value = S[k];
     for (const [k, b] of Object.entries(alertButtons)) b.setAttribute("aria-checked", S[k]);
   }
+  const u = info.update;
+  if (u) {
+    $("version").textContent = `Aurora LOQ ${u.version}. ` + (u.error || {idle: "", checking: "Looking for updates…", latest: "This is the newest version.", available: `Version ${u.found} is ready.`,
+      downloading: `Downloading version ${u.found}, ${Math.round(u.progress * 100)}%`, installing: "Installing. This window closes and a new one opens."}[u.state]);
+    $("update").textContent = u.state === "available" ? (u.installed ? "Update now" : "Open the download page") : "Check for updates";
+    $("update").disabled = ["checking", "downloading", "installing"].includes(u.state);
+    $("auto").setAttribute("aria-checked", S.auto_update);
+    $("auto").hidden = $("autoText").hidden = !u.installed;
+  }
   const hot = info.hotkeys;
   if (hot) {
     const taken = hot.keys.filter(k => k[2]).map(k => k[0]);
@@ -320,6 +331,7 @@ function render() {
 const source = new EventSource("/api/stream?k=" + encodeURIComponent(KEY));
 source.onmessage = e => {
   const d = JSON.parse(e.data);
+  if (d.bye) { source.close(); const updating = info && info.update && info.update.state === "installing"; $("device").textContent = updating ? "Installing the new version…" : "Stopped. You can close this window."; if (updating) window.close(); return; }
   d.z.forEach((c, i) => document.documentElement.style.setProperty("--z" + i, c.map(v => Math.max(v, 22)).join(",")));
   meters.forEach((m, i) => { m.firstChild.style.setProperty("--v", d.b[i] * 100 + "%"); });
   if (d.info) { info = d.info; if (Date.now() > hold || !S) S = info.settings; render(); }

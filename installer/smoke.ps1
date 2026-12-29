@@ -1,0 +1,38 @@
+# Installs the app silently, checks that it runs, installs again over the running copy, then removes it.
+$ErrorActionPreference = "Stop"
+$setup = "$PSScriptRoot\..\dist\AuroraLOQ-Setup.exe"
+$exe = "$env:LOCALAPPDATA\Programs\Aurora LOQ\Aurora LOQ.exe"
+$note = "$env:LOCALAPPDATA\AuroraLOQ\running.json"
+function Ask($path, $body = "{}") {
+  $base, $key = (Get-Content $note -Raw | ConvertFrom-Json).url -split "/#"
+  Invoke-RestMethod "$base$path" -Method Post -Headers @{ "X-Key" = $key } -Body $body -ContentType "application/json" -TimeoutSec 60
+}
+function WaitFor($what, $test) {
+  foreach ($i in 1..60) { if (& $test) { return }; Start-Sleep 1 }
+  throw "Timed out: $what"
+}
+function Install {
+  $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$env:TEMP\setup.log" -Wait -PassThru
+  if ($p.ExitCode) { Get-Content $env:TEMP\setup.log -Tail 40; throw "Installer failed: $($p.ExitCode)" }
+}
+Install
+WaitFor "first start" { Test-Path $note }
+$first = (Get-Process "Aurora LOQ").Id
+$info = Ask "/api/set" '{"mode":"system"}'
+"version $($info.update.version), installed $($info.update.installed), error '$($info.error)', tray '$($info.tray_error)'"
+if (-not $info.update.installed -or $info.error -or $info.tray_error) { throw "The app reports a problem" }
+$said = (Ask "/api/ask" '{"text":"rainy night in Tokyo"}').said
+"describe: $said"
+if ($said -notmatch "rain") { throw "The language model doesn't work" }
+if (-not (Test-Path "$([Environment]::GetFolderPath('Startup'))\Aurora LOQ.lnk")) { throw "No startup shortcut" }
+
+Install
+WaitFor "restart after an update" { (Test-Path $note) -and (Get-Process "Aurora LOQ" -ErrorAction Ignore) -and (Get-Process "Aurora LOQ").Id -ne $first }
+$all = @(Get-Process "Aurora LOQ")
+if ($all.Count -ne 1) { throw "$($all.Count) copies are running" }
+WaitFor "answer" { try { (Ask "/api/set").settings.mode -eq "rain" } catch { $false } }
+"update over a running copy works and keeps the settings"
+
+Start-Process "$env:LOCALAPPDATA\Programs\Aurora LOQ\unins000.exe" "/VERYSILENT" -Wait
+WaitFor "uninstall" { -not (Test-Path $exe) -and -not (Get-Process "Aurora LOQ" -ErrorAction Ignore) }
+"uninstall works"

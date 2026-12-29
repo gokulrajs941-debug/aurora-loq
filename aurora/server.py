@@ -5,6 +5,7 @@ a website open in the browser can't drive the keyboard.
 """
 import json
 import secrets
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -60,6 +61,7 @@ def make(engine, port=0):
             self.end_headers()
             self.close_connection = True
             n = 0
+            engine.viewers += 1
             try:
                 while engine.running:
                     d = {"z": engine.shown, "b": [round(float(x), 2) for x in engine.ears.bands]}
@@ -69,8 +71,12 @@ def make(engine, port=0):
                     self.wfile.flush()
                     n += 1
                     time.sleep(0.05)
+                self.wfile.write(b'data: {"bye": true}\n\n')
+                self.wfile.flush()
             except OSError:
                 pass
+            finally:
+                engine.viewers -= 1
 
         def do_POST(self):
             size = self.headers.get("Content-Length", "0")
@@ -94,6 +100,11 @@ def make(engine, port=0):
                     return self.reply(200, {**engine.info(), "said": said})
                 elif path == "/api/voice":
                     {"install": engine.voice.install, "start": engine.voice.start, "stop": engine.voice.stop}[d["do"]]()
+                elif path == "/api/update":
+                    if d["do"] == "check":
+                        engine.updater.check()
+                    else:
+                        threading.Thread(target=engine.updater.install, args=(True,), daemon=True).start()
                 elif path == "/api/focus":
                     engine.focus_timer(bool(d["on"]))
                 elif path == "/api/game":

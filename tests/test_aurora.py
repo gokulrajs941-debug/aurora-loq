@@ -1,3 +1,5 @@
+import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -13,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run
-from aurora import audio, context, device, effects, engine, focus, game, habits, hotkeys, keys, screen, server, speech, system, words
+from aurora import audio, context, device, effects, engine, focus, game, habits, hotkeys, keys, screen, server, speech, system, update, words
 
 
 class FakeHid:
@@ -228,16 +230,38 @@ class App(unittest.TestCase):
         self.e.step(0.033); self.assertGreater(self.e.shown[0][0], 200)
 
     def test_second_start_finds_the_first(self):
-        opened, note = [], Path(self.tmp.name) / "running.json"
+        opened, file = [], Path(self.tmp.name) / "running.json"
+        note = [file]
         self.assertFalse(run.already_running(note, True))
         self.e.open_window = lambda: opened.append(1)
         srv, url = server.make(self.e); Thread(target=srv.serve_forever, daemon=True).start()
-        note.write_text(json.dumps({"url": url}))
+        file.write_text(json.dumps({"url": url}))
         self.assertTrue(run.already_running(note, False)); self.assertEqual(opened, [])
         self.assertTrue(run.already_running(note, True)); self.assertEqual(opened, [1])
-        note.write_text(json.dumps({"url": url + "x"})); self.assertFalse(run.already_running(note, True))
+        file.write_text(json.dumps({"url": url + "x"})); self.assertFalse(run.already_running(note, True))
         srv.shutdown(); srv.server_close()
-        note.write_text(json.dumps({"url": url})); self.assertFalse(run.already_running(note, True))
+        file.write_text(json.dumps({"url": url})); self.assertFalse(run.already_running(note, True))
+
+    def test_an_older_copy_is_replaced(self):
+        file = Path(self.tmp.name) / "running.json"
+        srv, url = server.make(self.e); Thread(target=srv.serve_forever, daemon=True).start()
+        file.write_text(json.dumps({"url": url}))
+        def leave():                                     # what run.py does when it stops
+            while self.e.running: time.sleep(0.02)
+            srv.shutdown(); srv.server_close(); file.unlink()
+        Thread(target=leave, daemon=True).start()
+        for old in ({"version": "1.0"}, None):           # the first versions had no number at all
+            with mock.patch.object(self.e.updater, "info", return_value=old):
+                self.assertFalse(run.already_running([file], True)); self.assertFalse(self.e.running)
+
+    def test_settings_move_to_the_installed_app(self):
+        with tempfile.TemporaryDirectory() as d:
+            old, new = Path(d) / "old", Path(d) / "new"; (old / "voice").mkdir(parents=True)
+            for f in ("settings.json", "running.json", "voice/complete"): (old / f).write_text("{}")
+            run.bring_settings(new, [old])
+            self.assertTrue((new / "voice/complete").exists()); self.assertFalse((new / "running.json").exists())
+            (old / "settings.json").write_text('{"on": 1}'); run.bring_settings(new, [old])
+            self.assertEqual((new / "settings.json").read_text(), "{}")
 
     def test_server_needs_key_and_host(self):
         srv, url = server.make(self.e); Thread(target=srv.serve_forever, daemon=True).start()
@@ -252,6 +276,31 @@ class App(unittest.TestCase):
         self.assertEqual(call("/api/set", {"mode": "wave"}, **{"X-Key": key, "Host": "evil.example"}), 403)
         self.assertEqual(call("/api/set", {"mode": "nope"}, **{"X-Key": key}), 400)
         self.assertEqual(self.e.s["mode"], "fire")
+
+
+class Updates(unittest.TestCase):
+    def release(self, tag="v99.0.0", **asset):
+        return {"tag_name": tag, "assets": [{"name": update.SETUP, "size": 3, "digest": "sha256:" + hashlib.sha256(b"new").hexdigest(),
+                "browser_download_url": f"https://github.com/{update.REPO}/releases/download/{tag}/{update.SETUP}", **asset}]}
+
+    def test_versions_and_untrusted_releases(self):
+        self.assertGreater(update.number("v2.10.0"), update.number("2.9.9"))
+        self.assertEqual(update.parse(self.release())["version"], "99.0.0")
+        for bad in ({"digest": None}, {"name": "x.exe"}, {"browser_download_url": "https://example.com/" + update.SETUP}):
+            self.assertIsNone(update.parse(self.release(**bad)))
+
+    def test_download_must_match_its_checksum(self):
+        with tempfile.TemporaryDirectory() as d:
+            u = update.Updater(mock.Mock(folder=Path(d)))
+            with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: io.BytesIO(json.dumps(self.release()).encode())): u.check()
+            self.assertEqual(u.state, "available")
+            for body, ok in ((b"new", True), (b"bad", False)):
+                with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: io.BytesIO(body)), mock.patch.object(update, "INSTALLED", True), \
+                        mock.patch.object(update.subprocess, "Popen") as run_it:
+                    u.install()
+                    self.assertEqual(run_it.called, ok); self.assertEqual("damaged" in u.error, not ok)
+            with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: io.BytesIO(json.dumps(self.release("v1.0")).encode())): u.check()
+            self.assertEqual(u.state, "latest")
 
 
 class NewSenses(unittest.TestCase):

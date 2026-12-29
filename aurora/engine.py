@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, context, effects, focus, game, habits, hotkeys, keys, screen, speech, system, words
+from . import audio, context, effects, focus, game, habits, hotkeys, keys, screen, speech, system, update, words
 from .device import Keyboard
 
 FPS = 30
@@ -23,6 +23,7 @@ DEFAULTS = {
     "on": True, "mode": "aurora", "colors": [[0, 150, 255], [0, 220, 170], [90, 90, 255], [200, 40, 255]],
     "brightness": 1.0, "speed": 1.0, "saturation": 1.0, "smoothing": 1.0, "direction": 1,
     "sensitivity": 1.0, "boost": 0.7, "floor": 0.12, "flash": 0.5, "idle_minutes": 5, "gains": [1.0, 1.0, 1.0], "allow_unlisted": False, "hotkeys": True,
+    "auto_update": True,
     "alert_heat": True, "alert_battery": True, "alert_notify": True, "focus_minutes": 25, "break_minutes": 5,
     "games": {},
     "profiles": {},
@@ -55,7 +56,7 @@ def clean(changes):
     for k, v in changes.items():
         if k in RANGE:
             out[k] = _num(v, *RANGE[k])
-        elif k in ("on", "allow_unlisted", "hotkeys", "alert_heat", "alert_battery", "alert_notify"):
+        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "alert_heat", "alert_battery", "alert_notify"):
             out[k] = bool(v)
         elif k == "mode":
             if v not in MODES:
@@ -98,6 +99,7 @@ class Engine(threading.Thread):
         self.monitor = system.Monitor(self.s, lambda: self.focus.phase == "work")
         self.voice, self.language = speech.Voice(self.folder, self.obey), None
         self.language_lock = threading.Lock()
+        self.viewers, self.tray_error, self.updater = 0, "", update.Updater(self)
         self.sensor.known_games = self.s["games"]
         self._guess, self._guess_at = np.zeros((4, 3)), 0.0
 
@@ -293,7 +295,7 @@ class Engine(threading.Thread):
         self.kb.write((out * s["gains"]).round().astype(int).tolist())
 
     def run(self):
-        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor):
+        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor, self.updater):
             t.start()
         last = time.perf_counter()
         while self.running:
@@ -322,6 +324,7 @@ class Engine(threading.Thread):
         h, r = self.habits, self.keys.rhythm
         return {"settings": self.s, "device": self.kb.status, "active": self.active, "why": self.why,
                 "error": self.error, "hotkeys": self.hotkeys.info(), "context": self.sensor.snapshot(),
+                "update": self.updater.info(), "tray_error": self.tray_error,
                 "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
                 "alert": self.monitor.alerts.now_showing if time.monotonic() < self.monitor.alerts.until else None,
                 "game": {"exe": self.sensor.exe, "danger": round(self.eyes.danger.level, 2),

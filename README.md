@@ -4,7 +4,18 @@
 
 AI lighting for Lenovo LOQ laptops with a 4-zone RGB keyboard. Everything runs on the laptop.
 
-## Start
+## Install
+
+1. Download [AuroraLOQ-Setup.exe](https://github.com/gokulrajs941-debug/aurora-loq/releases/latest/download/AuroraLOQ-Setup.exe)
+   and open it. Python isn't needed. Windows may warn that the publisher is unknown, because the installer isn't
+   signed with a paid certificate: choose "More info", then "Run anyway".
+2. Turn off keyboard lighting control in Lenovo Vantage or Legion Toolkit, or the two apps will fight.
+
+The app lives next to the clock. Click its icon to open the controls, or right-click for the lights, modes and Quit.
+It replaces an older running copy by itself and keeps your settings. Once a day it looks on GitHub for a new version
+and installs it when you aren't using the controls or a game. The switch at the bottom of the controls turns that off.
+
+## Start from the source files
 
 1. Install Python 3.11 to 3.14 from python.org if you don't have it.
 2. Turn off keyboard lighting control in Lenovo Vantage or Legion Toolkit, or the two apps will fight.
@@ -82,6 +93,12 @@ program name is saved only when you save a look for it.
 - Some laptops don't give Windows a working processor temperature. System then uses load alone, and the heat alert
   watches only the graphics chip.
 - On battery the app doesn't ask the NVIDIA chip for its temperature, because that would keep it awake.
+
+## Build the installer
+
+GitHub builds, installs and tests it on every push, and publishes it for a tag such as `v2.0.0` that matches
+`aurora/__init__.py`. To build it on Windows: `pip install -r requirements.txt pyinstaller`, then
+`pyinstaller installer/aurora.spec`, then `iscc installer\aurora.iss` with Inno Setup 6.
 
 ## Notebook
 
