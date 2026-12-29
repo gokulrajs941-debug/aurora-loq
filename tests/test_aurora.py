@@ -147,6 +147,7 @@ class App(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.e = engine.Engine(self.tmp.name, simulate=True)
+        self.e.set({"idle_minutes": 0})      # a build machine counts as idle, which would dim the keys
 
     def test_every_mode_steps(self):
         for m in engine.MODES:
