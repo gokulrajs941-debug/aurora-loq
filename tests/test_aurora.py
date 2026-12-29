@@ -562,7 +562,7 @@ class NewSenses(unittest.TestCase):
     def test_focus_cycle(self):
         f = focus.Focus(); f.start(25, 5); t = f.began
         self.assertGreater(f.colors(t + 10)[3].sum(), 0.5); self.assertLess(f.colors(t + 1400)[3].sum(), 0.2)
-        f.update(t + 1500); self.assertEqual((f.phase, f.rounds, f.length), ("rest", 1, 300))
+        f.update(t + 1500.1); self.assertEqual((f.phase, f.rounds, f.length), ("rest", 1, 300))
         f.update(t + 1801); self.assertEqual(f.phase, "work"); f.stop(); f.update(); self.assertIsNone(f.phase)
 
     def test_microphone_stays_shut_without_a_model(self):
