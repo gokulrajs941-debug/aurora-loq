@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run
-from aurora import audio, context, device, effects, engine, habits, hotkeys, keys, screen, server
+from aurora import audio, context, device, effects, engine, focus, game, habits, hotkeys, keys, screen, server, speech, system, words
 
 
 class FakeHid:
@@ -187,7 +187,7 @@ class App(unittest.TestCase):
     def test_autopilot_picks(self):
         s, l = self.e.sensor, self.e.ears
         s.update = lambda: None
-        for app, mood, active, want in (("game", "calm", 0, "screen"), ("other", "energetic", 0, "sound"),
+        for app, mood, active, want in (("game", "calm", 0, "game"), ("other", "energetic", 0, "sound"),
                                         ("code", "quiet", 1, "typing"), ("other", "quiet", 0, "habits")):
             s.app, l.mood, s.active, self.e._auto_since = app, mood, active, -99
             self.assertEqual(self.e.choose(), want)
@@ -200,6 +200,31 @@ class App(unittest.TestCase):
             with self.assertRaises((ValueError, TypeError)): self.e.set(bad)
         (Path(self.tmp.name) / "settings.json").write_text("{broken")
         self.assertEqual(engine.Engine(self.tmp.name, simulate=True).s["mode"], "aurora")
+
+    def test_ask_in_words(self):
+        said = self.e.obey("rainy night in Tokyo", spoken=False)
+        self.assertIn("rain", said); self.assertIn("Tokyo", said); self.assertEqual(self.e.s["mode"], "rain")
+        self.e.obey("make it blue"); self.assertEqual(self.e.s["colors"][0], self.e.s["colors"][3])
+        self.assertGreater(self.e.s["colors"][0][2], 200)
+        self.e.obey("game mode"); self.assertEqual(self.e.s["mode"], "game")
+        self.e.obey("start focus"); self.assertEqual(self.e.focus.phase, "work")
+        self.e.obey("lights off"); self.assertFalse(self.e.s["on"])
+        with self.assertRaises(ValueError): self.e.obey("tax paperwork")
+
+    def test_game_looks_are_saved_and_used(self):
+        self.e.sensor.exe = "racer"; self.e.set({"mode": "static", "colors": [[0, 255, 0]] * 4})
+        self.e.game_look("save"); self.assertIn("racer", engine.Engine(self.tmp.name).s["games"])
+        self.e.set({"mode": "game", "colors": [[255, 0, 0]] * 4})
+        np.testing.assert_allclose(self.e.target("game", 0.03), [[0, 1, 0]] * 4)
+        self.e.game_look("delete", "racer"); self.assertEqual(self.e.s["games"], {})
+
+    def test_focus_and_alerts_reach_the_keys(self):
+        self.e.set({"mode": "static", "colors": [[255, 255, 255]] * 4, "on": True})
+        self.e.focus_timer(True)
+        for _ in range(60): self.e.step(0.033)
+        self.assertEqual(self.e.active, "focus"); self.assertLess(self.e.shown[0][0], 30)
+        self.e.monitor.alerts.show("battery", time.monotonic() - 0.5, 5)
+        self.e.step(0.033); self.assertGreater(self.e.shown[0][0], 200)
 
     def test_second_start_finds_the_first(self):
         opened, note = [], Path(self.tmp.name) / "running.json"
@@ -226,6 +251,50 @@ class App(unittest.TestCase):
         self.assertEqual(call("/api/set", {"mode": "wave"}, **{"X-Key": key, "Host": "evil.example"}), 403)
         self.assertEqual(call("/api/set", {"mode": "nope"}, **{"X-Key": key}), 400)
         self.assertEqual(self.e.s["mode"], "fire")
+
+
+class NewSenses(unittest.TestCase):
+    def test_orders(self):
+        for text, want in (("music mode", "mode:sound"), ("turn on music", "mode:sound"), ("Lights off.", "off"), ("full brightness", "full"),
+                           ("make it brighter", "up"), ("stop the timer", "focus:stop"), ("sunset on the beach", None)):
+            self.assertEqual(words.command(text), want, text)
+        self.assertEqual(words.command(words.repair("Bright her.")), "up")
+        for text in ("make it romantic", "make it scary"): self.assertIsNone(words.command(words.repair(text)))
+
+    def test_red_edges_mean_danger_but_a_red_level_does_not(self):
+        calm = np.full((36, 64, 3), 0.3); hurt = calm.copy(); hurt[:6] = hurt[-6:] = hurt[:, :9] = hurt[:, -9:] = [0.9, 0.05, 0.05]
+        red = np.zeros((36, 64, 3)); red[..., 0] = 0.8
+        for img, high in ((hurt, True), (red, False)):
+            d = game.Danger(); d.update(calm, 0)
+            for i in range(20): d.update(img, i / 10)
+            self.assertEqual(d.level > 0.5, high)
+
+    def test_blast_needs_both_the_sound_and_the_hit(self):
+        for impact, beat, high in ((0.8, 1.0, True), (0.8, 0.0, False), (0.0, 1.0, False)):
+            self.assertEqual(game.Reactions().blast(impact, beat, 0.03) > 0.5, high)
+        r = game.Reactions(); r.blast(0, 1.0, 0.03); self.assertGreater(r.blast(0.7, 0, 0.3), 0.5)   # late answer
+
+    def test_alerts(self):
+        on = {"alert_heat": True, "alert_battery": True, "alert_notify": True}
+        a = system.Alerts(); seen = []
+        def go(t, **r): a.until = 0; a.check(r, t, on, r.pop("focused", False)); return a.now_showing if a.until else None
+        self.assertIsNone(go(0, cpu_temp=99)); self.assertIsNone(go(5, cpu_temp=99)); self.assertEqual(go(13, cpu_temp=99), "heat")
+        self.assertIsNone(go(30, cpu_temp=99)); self.assertIsNone(go(40, battery=21, plugged=False))
+        self.assertEqual(go(41, battery=20, plugged=False), "battery"); self.assertIsNone(go(42, battery=19, plugged=False))
+        self.assertEqual(go(43, battery=9, plugged=False), "battery"); self.assertIsNone(go(44, battery=4, plugged=True))
+        self.assertIsNone(go(50, note=7)); self.assertEqual(go(51, note=8), "notify"); self.assertIsNone(go(52, note=8))
+        c, s = a.overlay(a.began) or (np.zeros((4, 3)), np.zeros(4)); self.assertEqual((c.shape, s.shape), ((4, 3), (4,)))
+
+    def test_focus_cycle(self):
+        f = focus.Focus(); f.start(25, 5); t = f.began
+        self.assertGreater(f.colors(t + 10)[3].sum(), 0.5); self.assertLess(f.colors(t + 1400)[3].sum(), 0.2)
+        f.update(t + 1500); self.assertEqual((f.phase, f.rounds, f.length), ("rest", 1, 300))
+        f.update(t + 1801); self.assertEqual(f.phase, "work"); f.stop(); f.update(); self.assertIsNone(f.phase)
+
+    def test_microphone_stays_shut_without_a_model(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = speech.Voice(Path(d), str)
+            self.assertFalse(v.start()); self.assertEqual(v.state, "missing"); self.assertIsNone(v.stream)
 
 
 if __name__ == "__main__":

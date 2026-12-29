@@ -27,10 +27,26 @@ To try the app without touching the keyboard: `start.bat --simulate`
 | Screen | K-means clustering finds the main colour in each quarter of the screen. |
 | Habits | A small neural network trained on your laptop from the looks you mark with "I like this now". |
 | Typing | Learns your normal speed online and shows how far above or below it you are, with a ripple from the side you press. |
+| Game | Your saved look for each game, or the screen's colours. Flashes on explosions (YAMNet) and pulses red when the screen's edges turn red. |
+| System | Processor, graphics, memory and battery, one zone each, from green to red. |
 | Autopilot | Fixed rules that choose one of the modes above from the current app and sound. |
 
 If the lights look dim, raise Boost and Minimum glow. The keyboard already runs at its highest hardware level,
 and white is the brightest colour it can make.
+
+## Ask for lights
+
+Type a look such as "rainy night in Tokyo" or an order such as "music mode". MiniLM, a small language model, compares
+your words with about 50 scenes and mixes the colours of the closest ones.
+
+To speak instead, press "Set up voice" once (108 MB download, 124 MB on disk), then hold Ctrl+Alt+V while you talk.
+Moonshine, a small English speech model, runs on the processor. It can mishear short orders; the window shows what it
+heard.
+
+## Focus timer and alerts
+
+The focus timer shows calm light that runs down zone by zone, then warm light for the break, until you stop it.
+Alerts flash the keys for heat, low battery and new notifications. Each has its own switch.
 
 There are also ten classic effects, per-zone colours, profiles, white balance and a sleep timer.
 
@@ -43,7 +59,8 @@ Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is runnin
 | L | Lights on or off | E | Next effect |
 | 1 to 5 | Autopilot, Music, Screen, Habits, Typing | R | Surprise colours |
 | + and - | Brighter, dimmer | T | I like this now |
-| O | Open the window | | |
+| 6 and 7 | Game, System | F | Focus timer on or off |
+| V | Hold and speak | O | Open the window |
 
 ## Privacy
 
@@ -51,11 +68,19 @@ Sound, screen pictures and key presses are handled in memory and thrown away. Ke
 number at once. Habits are stored in `%LOCALAPPDATA%\AuroraLOQ` with the time, the type of app, processor load
 and your colours. The control window works only on this laptop.
 
+The microphone is open only while you hold the talk key or button, for 8 seconds at most, and the recording is never
+saved. For notification alerts the app reads the number of the newest notification, never its text or sender. A game's
+program name is saved only when you save a look for it.
+
 ## Limits
 
 - A keyboard with only white light can't show colours. The app then runs as a simulator.
 - Per-key RGB keyboards use a different protocol and are not supported.
 - Games in exclusive fullscreen may give the Screen mode a black picture. Borderless mode works.
+
+- Low health is a guess from red screen edges, so it works only in games that show damage that way.
+- Some laptops don't report the processor's temperature to Windows. System then uses load alone.
+- On battery the app doesn't ask the NVIDIA chip for its temperature, because that would keep it awake.
 
 ## Notebook
 
@@ -72,3 +97,7 @@ The keyboard protocol was documented by [L5P-Keyboard-RGB](https://github.com/4J
 [Lenovo Legion Toolkit](https://github.com/BartoszCichecki/LenovoLegionToolkit).
 `models/yamnet.onnx` is Google's [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet)
 (Apache 2.0, see `models/YAMNET-LICENSE.txt`), converted to ONNX from the MediaPipe TFLite file.
+`models/minilm.onnx` is [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
+(Apache 2.0, same licence text), compressed to 8-bit numbers. Voice uses
+[Moonshine tiny](https://github.com/usefulsensors/moonshine) (MIT), downloaded in the
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) format.

@@ -1,4 +1,5 @@
-"""What the habit model knows about the moment. Only app categories are kept, never titles or keys."""
+"""What the habit model knows about the moment. Window titles and keys are never kept. A
+program's name is saved only when you save a look for a game."""
 import ctypes
 import math
 import sys
@@ -40,9 +41,10 @@ def idle_seconds():
     return ((K.GetTickCount() - i.dwTime) & 0xFFFFFFFF) / 1000
 
 
-def foreground(previous="other"):
+def foreground(previous=("other", "")):
+    """The kind of app in front, and its program name."""
     if not WIN:
-        return "other"
+        return "other", ""
     try:
         h = U.GetForegroundWindow()
         # Our own window must not count, or teaching would always record "browser".
@@ -54,18 +56,19 @@ def foreground(previous="other"):
         U.GetWindowThreadProcessId(h, ctypes.byref(pid))
         name = psutil.Process(pid.value).name().lower().removesuffix(".exe")
         if name in LOOKUP:
-            return LOOKUP[name]
+            return LOOKUP[name], name
         r = w.RECT()
         U.GetWindowRect(h, ctypes.byref(r))
         full = r.right - r.left >= U.GetSystemMetrics(0) and r.bottom - r.top >= U.GetSystemMetrics(1)
-        return "game" if full and name != "explorer" else "other"
+        return ("game" if full and name != "explorer" else "other"), name
     except Exception:
-        return "other"
+        return "other", ""
 
 
 class Sensor:
     def __init__(self):
         self.cpu, self.active, self.app, self.battery, self.next = 0.0, 0.0, "other", False, 0.0
+        self.exe, self.known_games = "", {}
 
     def update(self):
         now = time.monotonic()
@@ -74,7 +77,9 @@ class Sensor:
         self.next = now + 0.5
         self.cpu += (psutil.cpu_percent() / 100 - self.cpu) * 0.4
         self.active += ((idle_seconds() < 0.6) - self.active) * 0.05
-        self.app = foreground(self.app)
+        self.app, self.exe = foreground((self.app, self.exe))
+        if self.exe in self.known_games:          # you saved a look for it
+            self.app = "game"
         try:
             b = psutil.sensors_battery()
             self.battery = bool(b and not b.power_plugged)

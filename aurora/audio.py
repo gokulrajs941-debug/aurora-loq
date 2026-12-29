@@ -28,6 +28,7 @@ PALETTES = {
 SPEECH = ["Speech", "Conversation", "Narration, monologue"]
 ACTION = ["Gunshot, gunfire", "Machine gun", "Explosion", "Boom", "Artillery fire", "Fireworks",
           "Engine", "Race car, auto racing", "Car", "Vehicle", "Siren", "Alarm"]
+BLASTS = ["Explosion", "Gunshot, gunfire", "Machine gun", "Boom", "Artillery fire", "Burst, pop", "Thunder"]
 NATURE = ["Rain", "Water", "Stream", "Ocean", "Wind", "Bird", "Thunderstorm", "Animal", "Insect"]
 MUSIC = {
     "calm": ["Classical music", "Orchestra", "Bowed string instrument", "Ambient music",
@@ -80,15 +81,20 @@ class SoundModel:
         return s if style[s] > 0.03 else "warm"
 
 
-def to_16k(x, rate):
+def to_rate(x, rate):
+    """Resample to 16 kHz, which every sound model here expects."""
     if rate != 16000:
         n = 63
         k = np.arange(n) - n // 2
         h = np.sinc(2 * 7200 / rate * k) * np.hamming(n)
         x = np.convolve(x, h / h.sum(), "same")
         x = np.interp(np.arange(int(len(x) * 16000 / rate)) * rate / 16000, np.arange(len(x)), x)
+    return x
+
+
+def to_16k(x, rate):
+    x = to_rate(x, rate)[-WINDOW:]
     out = np.zeros(WINDOW, np.float32)
-    x = x[-WINDOW:]
     out[WINDOW - len(x):] = x
     return out
 
@@ -103,6 +109,7 @@ class Listener(threading.Thread):
         self.bands, self.peak = np.zeros(4), np.full(4, 1e-3)
         self.beat, self.flux_avg, self.low_prev = 0.0, 1e-4, 0.0
         self.mood, self._cand, self._votes, self.top, self.ms = "quiet", "quiet", 0, [], 0.0
+        self.impact, self.quick = 0.0, False      # quick: answer twice as often, for games
         self.error, self.model, self.next_open = "", None, 0.0
         self.pa = self.stream = None
         self.lock = threading.Lock()
@@ -172,13 +179,14 @@ class Listener(threading.Thread):
         t = time.perf_counter()
         p = self.model(to_16k(x, self.rate))
         self.ms = (time.perf_counter() - t) * 1000
+        self.impact = max(float(p[self.model.idx[n]]) for n in BLASTS)
         rms = float(np.sqrt((x ** 2).mean()))
         self.top = [] if rms < 0.0008 else \
             [[self.model.names[i], round(float(p[i]), 3)] for i in p.argsort()[::-1][:5]]
         m = self.model.mood(p, rms)
         self._votes = self._votes + 1 if m == self._cand else 1
         self._cand = m
-        if self._votes >= 3:                          # hold 1.5 s before changing palette
+        if self._votes >= (6 if self.quick else 3):   # hold 1.5 s before changing palette
             self.mood = m
 
     def run(self):
@@ -198,7 +206,7 @@ class Listener(threading.Thread):
                 self._open()
             self.analyse()
             if now >= next_ai:
-                next_ai = now + 0.5
+                next_ai = now + (0.25 if self.quick else 0.5)
                 try:
                     self.recognise()
                 except Exception as e:

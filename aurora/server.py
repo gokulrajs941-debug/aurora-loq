@@ -89,6 +89,15 @@ def make(engine, port=0):
                     engine.profile(d.get("action"), d.get("name", ""))
                 elif path == "/api/teach":
                     engine.teach()
+                elif path == "/api/ask":
+                    said = engine.obey(d["text"], spoken=False)
+                    return self.reply(200, {**engine.info(), "said": said})
+                elif path == "/api/voice":
+                    {"install": engine.voice.install, "start": engine.voice.start, "stop": engine.voice.stop}[d["do"]]()
+                elif path == "/api/focus":
+                    engine.focus_timer(bool(d["on"]))
+                elif path == "/api/game":
+                    engine.game_look(d.get("action"), str(d.get("name", "")))
                 elif path == "/api/undo":
                     engine.habits.undo()
                 elif path == "/api/window":

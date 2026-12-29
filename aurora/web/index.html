@@ -23,6 +23,13 @@
     <div id="board"></div>
   </section>
 
+  <form id="ask" aria-label="Ask for lights in words">
+    <input id="say" maxlength="200" autocomplete="off" placeholder="Describe a look: rainy night in Tokyo" aria-label="Describe a look or give an order">
+    <button class="main">Light it up</button>
+    <button id="talk" type="button"></button>
+    <p id="answer" role="status"></p>
+  </form>
+
   <nav aria-label="Lighting modes">
     <div id="ai" class="deck"></div>
     <div id="fx" class="deck small"></div>
@@ -68,12 +75,27 @@
         <button id="undo" class="quiet">Undo last</button>
       </div>
     </section>
+  </div>
+    <section id="focus">
+      <h2>Focus timer</h2>
+      <p id="focusText"></p>
+      <div class="clock"><b id="left">25:00</b><i id="run"></i></div>
+      <div class="row">
+        <button id="focusGo" class="main">Start</button>
+        <label>Work <input id="work" type="number" min="1" max="120"> min</label>
+        <label>Break <input id="rest" type="number" min="1" max="60"> min</label>
+      </div>
+    </section>
+    <section id="alerts">
+      <h2>Alerts</h2>
+      <p>The keys flash for a moment, whichever mode is on.</p>
+      <div id="alertList"></div>
+    </section>
     <section>
       <h2>Profiles</h2>
       <form id="save"><input id="pname" maxlength="40" placeholder="Name this setup" aria-label="Profile name" required><button>Save</button></form>
       <ul id="profiles"></ul>
     </section>
-  </div>
     <section id="shortcuts">
       <div class="head"><h2>Shortcuts</h2><button id="hot" class="switch" role="switch" aria-checked="true" aria-label="Shortcuts in all apps"><i></i></button></div>
       <p id="hotText"></p>

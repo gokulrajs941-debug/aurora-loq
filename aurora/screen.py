@@ -8,6 +8,8 @@ import time
 
 import numpy as np
 
+from .game import Danger
+
 K = 4
 
 
@@ -52,6 +54,7 @@ class Watcher(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.wanted, self.out, self.detail, self.error, self.ms = 0.0, np.zeros((4, 3)), [], "", 0.0
+        self.danger = Danger()
 
     def want(self):
         self.wanted = time.monotonic()
@@ -69,7 +72,9 @@ class Watcher(threading.Thread):
                         shot = s.grab(s.monitors[1])
                         a = np.frombuffer(shot.raw, np.uint8).reshape(shot.height, shot.width, 4)
                         step = max(1, shot.height // 60)
-                        self.out, self.detail = zones(a[step // 2::step, ::step, 2::-1] / 255.0)
+                        small = a[step // 2::step, ::step, 2::-1] / 255.0
+                        self.out, self.detail = zones(small)
+                        self.danger.update(small)
                         self.error, self.ms = "", (time.perf_counter() - t) * 1000
                         time.sleep(max(0.01, 1 / 15 - self.ms / 1000))
             except Exception as e:

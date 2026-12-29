@@ -7,24 +7,29 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, context, effects, habits, hotkeys, keys, screen
+from . import audio, context, effects, focus, game, habits, hotkeys, keys, screen, speech, system, words
 from .device import Keyboard
 
 FPS = 30
-AI_MODES = ["autopilot", "sound", "screen", "habits", "typing"]
+AI_MODES = ["autopilot", "sound", "screen", "habits", "typing", "game", "system"]
 MODES = AI_MODES + list(effects.EFFECTS) + ["cpu"]
 OWN_COLORS = {"static", "breathe", "wave", "aurora", "scanner", "rain", "heartbeat"}
 # Seconds to glide to a new colour, before the user's smoothing setting.
-GLIDE = {"habits": 1.2, "screen": 0.18, "sound": 0.05, "typing": 0.04, "cpu": 0.4}
+GLIDE = {"habits": 1.2, "screen": 0.18, "sound": 0.05, "typing": 0.04, "cpu": 0.4,
+         "game": 0.12, "system": 0.8, "focus": 0.3}
+EXACT = {"static", "system", "focus"}       # shown as they are, without Boost
 
 DEFAULTS = {
     "on": True, "mode": "aurora", "colors": [[0, 150, 255], [0, 220, 170], [90, 90, 255], [200, 40, 255]],
     "brightness": 1.0, "speed": 1.0, "saturation": 1.0, "smoothing": 1.0, "direction": 1,
     "sensitivity": 1.0, "boost": 0.7, "floor": 0.12, "flash": 0.5, "idle_minutes": 5, "gains": [1.0, 1.0, 1.0], "allow_unlisted": False, "hotkeys": True,
+    "alert_heat": True, "alert_battery": True, "alert_notify": True, "focus_minutes": 25, "break_minutes": 5,
+    "games": {},
     "profiles": {},
 }
 RANGE = {"brightness": (0, 1), "speed": (.1, 3), "saturation": (0, 1.6), "smoothing": (0, 4),
-         "sensitivity": (.2, 3), "boost": (0, 1), "floor": (0, .6), "flash": (0, 1), "idle_minutes": (0, 60)}
+         "sensitivity": (.2, 3), "boost": (0, 1), "floor": (0, .6), "flash": (0, 1), "idle_minutes": (0, 60),
+         "focus_minutes": (1, 120), "break_minutes": (1, 60)}
 PROFILE_KEYS = ["mode", "colors", "brightness", "speed", "saturation", "smoothing", "direction", "sensitivity",
                 "boost", "floor", "flash"]
 
@@ -50,7 +55,7 @@ def clean(changes):
     for k, v in changes.items():
         if k in RANGE:
             out[k] = _num(v, *RANGE[k])
-        elif k in ("on", "allow_unlisted", "hotkeys"):
+        elif k in ("on", "allow_unlisted", "hotkeys", "alert_heat", "alert_battery", "alert_notify"):
             out[k] = bool(v)
         elif k == "mode":
             if v not in MODES:
@@ -89,6 +94,11 @@ class Engine(threading.Thread):
         self._auto, self._auto_since = "habits", 0.0
         self._blink, self.open_window = 0.0, lambda: None
         self.hotkeys = hotkeys.Hotkeys(self)
+        self.focus, self.reactions = focus.Focus(), game.Reactions()
+        self.monitor = system.Monitor(self.s, lambda: self.focus.phase == "work")
+        self.voice, self.language = speech.Voice(self.folder, self.obey), None
+        self.language_lock = threading.Lock()
+        self.sensor.known_games = self.s["games"]
         self._guess, self._guess_at = np.zeros((4, 3)), 0.0
 
     # settings -----------------------------------------------------------
@@ -99,9 +109,10 @@ class Engine(threading.Thread):
     def _load(self):
         try:
             d = json.loads(self._file.read_text("utf-8"))
-            prof = d.pop("profiles", {})
+            prof, games = d.pop("profiles", {}), d.pop("games", {})
             self.s.update(clean({k: v for k, v in d.items() if k in DEFAULTS}))
             self.s["profiles"] = {str(n)[:40]: clean(p) for n, p in prof.items()}
+            self.s["games"] = {str(n)[:80]: clean(g) for n, g in games.items()}
         except FileNotFoundError:
             pass
         except Exception as e:
@@ -140,6 +151,55 @@ class Engine(threading.Thread):
         z = np.array(self.s["colors"]) / 255 if self.s["mode"] in OWN_COLORS else self.raw
         self.habits.teach(self.sensor.snapshot(), z)
 
+    def game_look(self, action, name=""):
+        """Save the current colours and effect for the game in front, or forget a game."""
+        if action == "save":
+            name = self.sensor.exe
+            if not name:
+                raise ValueError("Open the game first, then come back here and save.")
+            mode = self.s["mode"] if self.s["mode"] in OWN_COLORS else "static"
+            self.s["games"][name[:80]] = {"mode": mode, "colors": [list(c) for c in self.s["colors"]], "speed": self.s["speed"]}
+        elif action == "delete":
+            self.s["games"].pop(name, None)
+        else:
+            raise ValueError("unknown action")
+        self.save()
+
+    def focus_timer(self, on):
+        if on:
+            self.focus.start(self.s["focus_minutes"], self.s["break_minutes"])
+            self.set({"on": True})
+        else:
+            self.focus.stop()
+
+    def describe(self, text):
+        """Light the keys to match a phrase. Returns what the language model saw in it."""
+        with self.language_lock:
+            if self.language is None:
+                self.language = words.Language()
+        d = self.language.describe(words.phrase(text))
+        if not d:
+            raise ValueError("I couldn't picture that. Try something like: rainy night in Tokyo.")
+        change = {"mode": d["effect"], "on": True}
+        if d["colors"]:
+            change["colors"] = d["colors"]
+        self.focus.stop()
+        self.set(change)
+        return "Looks like: " + ", ".join(d["found"])
+
+    def obey(self, text, spoken=True):
+        """An order such as 'music mode', or else a look to describe."""
+        text = str(text)[:200]
+        if spoken:
+            text = words.repair(text)
+        action = words.command(text)
+        if not action:
+            return self.describe(text)
+        if action.startswith("mode:"):
+            self.focus.stop()
+        hotkeys.act(self, action)
+        return "Done: " + text.strip().rstrip(".!?")
+
     def blink(self):
         self._blink = time.monotonic() + 0.3
 
@@ -149,7 +209,7 @@ class Engine(threading.Thread):
         self.ears.want()
         app, mood = self.sensor.app, self.ears.mood
         if app == "game":
-            pick, why = "screen", "a game is in front"
+            pick, why = "game", "a game is in front"
         elif mood in ("calm", "warm", "energetic"):
             pick, why = "sound", f"{mood} music is playing"
         elif app == "media":
@@ -179,6 +239,18 @@ class Engine(threading.Thread):
             if time.monotonic() - self._guess_at > 1:
                 self._guess, self._guess_at = self.habits.predict(self.sensor.snapshot()), time.monotonic()
             return self._guess
+        if mode == "game":
+            self.eyes.want()
+            self.ears.want()
+            look = self.s["games"].get(self.sensor.exe)
+            c = effects.EFFECTS[look["mode"]](self.phase * look["speed"] / self.s["speed"], np.array(look["colors"]) / 255,
+                                              self.s["direction"]) if look else self.eyes.out
+            self.reactions.blast(self.ears.impact, self.ears.beat, dt)
+            return c
+        if mode == "system":
+            return self.monitor.colors()
+        if mode == "focus":
+            return self.focus.colors()
         if mode == "cpu":
             return effects.load_colors(self.sensor.cpu)
         return effects.EFFECTS[mode](self.phase, np.array(self.s["colors"]) / 255, self.s["direction"])
@@ -187,29 +259,41 @@ class Engine(threading.Thread):
         s = self.s
         self.sensor.update()
         self.phase += dt * s["speed"]
-        self.active = self.choose() if s["mode"] == "autopilot" else s["mode"]
+        self.focus.update()
+        self.active = "focus" if self.focus.phase else self.choose() if s["mode"] == "autopilot" else s["mode"]
+        self.ears.quick = self.active == "game"
         c = np.clip(self.target(self.active, dt), 0, 1)
         tau = GLIDE.get(self.active, 0.06) * s["smoothing"]
         self.raw = self.raw + (c - self.raw) * (1 - math.exp(-dt / tau) if tau > 0 else 1)
 
         grey = self.raw.mean(1, keepdims=True)
         out = np.clip(grey + (self.raw - grey) * s["saturation"], 0, 1)
-        if self.active != "static":      # a fixed colour is shown exactly as chosen
+        if self.active not in EXACT:
             out = lift(out, s["boost"], s["floor"])
-        away = s["idle_minutes"] > 0 and context.idle_seconds() > s["idle_minutes"] * 60
+        if self.active == "game":
+            out = self.reactions.apply(out, self.eyes.danger.level, time.monotonic())
+        away = not self.focus.phase and s["idle_minutes"] > 0 and context.idle_seconds() > s["idle_minutes"] * 60
         goal = 0.0 if away or not s["on"] else 1.0
         self.dim += (goal - self.dim) * min(1, dt * 4)
         if abs(goal - self.dim) < 0.004:
             self.dim = goal
         out = out * s["brightness"] * self.dim * 255
-        if time.monotonic() < self._blink:
+        now = time.monotonic()
+        warning = self.monitor.alerts.overlay(now) if s["on"] else None
+        if warning:                       # shown even while the keys sleep
+            c, a = warning
+            out = out + (c * 255 * max(s["brightness"], 0.4) - out) * a[:, None]
+        if self.voice.state in ("listening", "thinking"):
+            a = 0.35 + 0.65 * max(self.voice.level * 8, 0.5 + 0.5 * math.sin(now * 9)) if self.voice.state == "listening" else 0.35
+            out = np.tile([0, 200, 255], (4, 1)) * min(1, a)
+        if now < self._blink:
             out = np.full((4, 3), 255.0)
         self.shown = out.round().astype(int).tolist()
         # White balance is for the real LEDs only, so the page keeps true colours.
         self.kb.write((out * s["gains"]).round().astype(int).tolist())
 
     def run(self):
-        for t in (self.ears, self.eyes, self.keys, self.hotkeys):
+        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor):
             t.start()
         last = time.perf_counter()
         while self.running:
@@ -238,6 +322,10 @@ class Engine(threading.Thread):
         h, r = self.habits, self.keys.rhythm
         return {"settings": self.s, "device": self.kb.status, "active": self.active, "why": self.why,
                 "error": self.error, "hotkeys": self.hotkeys.info(), "context": self.sensor.snapshot(),
+                "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
+                "alert": self.monitor.alerts.now_showing if time.monotonic() < self.monitor.alerts.until else None,
+                "game": {"exe": self.sensor.exe, "danger": round(self.eyes.danger.level, 2),
+                         "blast": round(self.reactions.flash, 2), "error": self.eyes.error or self.ears.error},
                 "sound": {"mood": self.ears.mood, "top": self.ears.top, "ms": round(self.ears.ms, 1),
                           "error": self.ears.error},
                 "screen": {"detail": self.eyes.detail, "ms": round(self.eyes.ms, 1), "error": self.eyes.error},

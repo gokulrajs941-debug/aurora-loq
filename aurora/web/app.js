@@ -9,6 +9,8 @@ const AI = {
   screen: ["Screen", "Follows the colours of your game or film"],
   habits: ["Habits", "Uses the colours you taught it for this moment"],
   typing: ["Typing", "Reacts to your speed and rhythm"],
+  game: ["Game", "Your look for each game, plus blasts and low health"],
+  system: ["System", "Heat, load, memory and battery"],
 };
 const FX = {static: "Static", breathe: "Breathe", wave: "Wave", rainbow: "Rainbow", aurora: "Aurora", scanner: "Scanner",
   fire: "Fire", rain: "Rain", heartbeat: "Heartbeat", cpu: "CPU meter"};
@@ -30,13 +32,13 @@ function toast(text) {
   $("toast").textContent = text; $("toast").classList.add("show");
   clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("show"), 2600);
 }
-async function post(path, body = {}) {
+async function post(path, body = {}, quiet) {
   try {
     const r = await fetch("/api/" + path, {method: "POST", headers: {"X-Key": KEY}, body: JSON.stringify(body)});
     const d = await r.json();
     if (!r.ok) throw Error(d.error);
     return d;
-  } catch (e) { toast(e.message === "Failed to fetch" ? "Aurora LOQ isn't running. Start it again." : e.message); return null; }
+  } catch (e) { if (quiet) return {error: e.message}; toast(e.message === "Failed to fetch" ? "Aurora LOQ isn't running. Start it again." : e.message); return null; }
 }
 // Send only the newest value while a slider moves.
 let queued = {}, sending = false;
@@ -114,7 +116,9 @@ const PREVIEW = {
   scanner: (t, i, c) => mul(c[i], Math.exp(-((((i / 3) - sin(t * 2.2)) / .22) ** 2))), fire: (t, i) => { const h = .45 + .55 * sin(t * 5 + i * 9) * sin(t * 3.1 + i * 4); return [255 * h, 115 * h * h, 0]; },
   rain: (t, i, c) => mul(c[i], .08 + .92 * Math.exp(-((t + i * .7) % (1.3 + .4 * i)) * 3)), heartbeat: (t, i, c) => { const p = t % 1.15; return mul(c[i], .08 + .92 * Math.max(Math.exp(-(((p - .12) / .07) ** 2)), .65 * Math.exp(-(((p - .36) / .09) ** 2)))); },
   cpu: (t, i) => mul([0, 200, 150], sin(t) * 4 > i ? 1 : .1),
-  autopilot: (t, i) => PREVIEW[["sound", "screen", "typing", "habits"][Math.floor(t / 2.5) % 4]](t, i),
+  autopilot: (t, i) => PREVIEW[["sound", "game", "typing", "habits"][Math.floor(t / 2.5) % 4]](t, i),
+  game: (t, i) => { const p = t % 3; return p < .5 ? mul([255, 150, 50], 1 - p) : p > 1.8 ? mul([255, 0, 0], .3 + .7 * sin(t * 7)) : [[40, 60, 200], [80, 40, 200], [80, 40, 200], [40, 60, 200]][i]; },
+  system: (t, i) => blend([[0, 204, 128], [153, 230, 0], [255, 115, 0]], .05 + .25 * sin(t * .5 + i * 1.3)),
   sound: (t, i) => mul([[255, 0, 76], [190, 0, 255], [40, 60, 255], [0, 216, 255]][i], .2 + .8 * sin(t * (4 + i * 1.7) + i) ** 2),
   screen: (t, i) => blend([[20, 90, 200], [240, 150, 60], [60, 160, 80], [180, 60, 90]], t * .08 + i * .13),
   habits: (t, i) => blend([[25, 150, 255], [0, 200, 180], [255, 100, 30], [170, 40, 10]], t * .06 + i * .04),
@@ -161,13 +165,39 @@ const dirs = [[-1, "← Left"], [1, "Right →"]].map(([d, n]) => { const b = el
 document.addEventListener("keydown", e => {
   if (!S || e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input,button,summary")) return;
   if (e.key === " ") { e.preventDefault(); set({on: !S.on}); }
-  else if (/^[1-5]$/.test(e.key)) set({mode: Object.keys(AI)[e.key - 1]});
+  else if (/^[1-7]$/.test(e.key)) set({mode: Object.keys(AI)[e.key - 1]});
 });
 
 $("power").onclick = () => set({on: !S.on});
 $("same").onclick = () => paint([0, 1, 2, 3].map(() => [...S.colors[zone]]));
 $("allow").onclick = () => set({allow_unlisted: true});
 $("quit").onclick = async () => { if (await post("quit")) { source.close(); $("device").textContent = "Stopped. You can close this window."; } };
+function say(text, bad) { $("answer").textContent = text; $("answer").className = bad ? "err" : ""; }
+$("ask").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("say").value.trim();
+  if (!text) return;
+  say("Thinking…");
+  const d = await post("ask", {text}, true);
+  if (d.error) say(d.error, true); else { say(d.said); $("say").select(); hold = 0; }
+};
+const talk = $("talk"), hush = () => { if (talk.held) { talk.held = false; post("voice", {do: "stop"}); } };
+talk.onpointerdown = e => {
+  if (info.voice.state === "missing") return;
+  talk.setPointerCapture(e.pointerId); talk.held = true; post("voice", {do: "start"});
+};
+talk.onpointerup = talk.onpointercancel = hush;
+talk.onclick = () => { if (info.voice.state === "missing" && !talk.sure) { talk.sure = true; say("Voice needs a speech model: a 108 MB download from GitHub that uses 124 MB. Press the button again to start."); } else if (info.voice.state === "missing") { talk.sure = false; say("Downloading the speech model."); post("voice", {do: "install"}); } };
+talk.onkeydown = e => { if (e.key === " " && !e.repeat && info.voice.state === "ready") { e.preventDefault(); talk.held = true; post("voice", {do: "start"}); } };
+talk.onkeyup = e => { if (e.key === " ") hush(); };
+$("focusGo").onclick = () => post("focus", {on: !info.focus.phase});
+$("work").onchange = () => set({focus_minutes: Math.min(120, Math.max(1, +$("work").value || 25))});
+$("rest").onchange = () => set({break_minutes: Math.min(60, Math.max(1, +$("rest").value || 5))});
+const alertButtons = {};
+for (const [k, name, text] of [["alert_heat", "Too hot", "Orange pulse when the processor or graphics chip stays very hot"], ["alert_battery", "Low battery", "Red pulse at 20, 10 and 5 percent"], ["alert_notify", "New notification", "A light runs across the keys. Off during focus time"]]) {
+  const b = alertButtons[k] = el("button", {className: "switch", role: "switch", ariaLabel: name, onclick: () => set({[k]: !S[k]})}, el("i"));
+  $("alertList").append(el("div", {className: "opt"}, el("div", {}, name, el("span", {textContent: text})), b));
+}
 $("hot").onclick = () => set({hotkeys: !S.hotkeys});
 $("teach").onclick = async () => { if (await post("teach")) toast("Learned. It will use this look at moments like this one."); };
 $("undo").onclick = async () => { if (await post("undo")) toast("Last example removed."); };
@@ -180,7 +210,28 @@ function bar(name, v, text, fill) {
 const meters = ["Bass", "Low", "High", "Treble"].map((n, i) => { const m = el("i"); m.style.setProperty("--c", `var(--z${i})`); m.style.setProperty("--v", "0%"); return el("div", {}, m, n); });
 const meterBox = el("div", {className: "meters"}, ...meters);
 
+const gameText = el("p"), gameList = el("ul"), gameBars = el("div"), gameSave = el("button", {textContent: "Save this look for the game", onclick: async () => { if (await post("game", {action: "save"})) toast("Saved. The keys use this look whenever that game is in front."); }});
+const nice = exe => exe.replace(/[-_.]+/g, " ").replace(/(^| )\w/g, c => c.toUpperCase());
+
 const LIVE = {
+  game() {
+    const g = info.game, saved = Object.keys(S.games);
+    gameBars.replaceChildren(bar("Low health", g.danger, Math.round(g.danger * 100) + "%"), bar("Blast", g.blast, Math.round(g.blast * 100) + "%"));
+    gameText.textContent = g.exe ? `Last program in front: ${nice(g.exe)}.` : "Open a game, then come back here.";
+    gameSave.hidden = !g.exe;
+    if (gameList.dataset.n !== saved.join()) {
+      gameList.dataset.n = saved.join();
+      gameList.replaceChildren(...saved.map(n => el("li", {}, el("button", {textContent: nice(n), onclick: () => paint(S.games[n].colors.map(c => [...c]))}), el("button", {className: "quiet", textContent: "Forget", onclick: () => post("game", {action: "delete", name: n})}))));
+    }
+    return ["Game", g.error || "Uses your saved look for a game, or the screen's colours. Explosions flash, and red screen edges make the keys pulse. Every game shows damage differently, so low health won't work in all of them.", [gameBars, gameText, gameSave, gameList], g.error];
+  },
+  system() {
+    const s = info.system, pc = v => v == null ? "–" : Math.round(v * 100) + "%", deg = v => v == null ? "" : ` ${Math.round(v)}°`;
+    return ["Your laptop now", "Left to right: processor, graphics, memory, battery. Green is easy, red is hard at work or nearly empty.",
+      [bar("Processor" + deg(s.cpu_temp), s.cpu || 0, pc(s.cpu)), bar("Graphics" + deg(s.gpu_temp), s.gpu || 0, pc(s.gpu)), bar("Memory", s.memory || 0, pc(s.memory)),
+       bar(s.plugged ? "Battery, charging" : "Battery", (s.battery || 0) / 100, s.battery == null ? "–" : s.battery + "%")]];
+  },
+  focus() { return ["Focus timer", info.focus.phase === "rest" ? "Break time. Stand up and look at something far away." : "Calm light while you work. The zones go dark one by one as the time runs down.", []]; },
   sound() {
     const s = info.sound;
     return [MOODS[s.mood], s.error || (s.ms ? `YAMNet, a deep neural network, recognises 521 kinds of sound. Last answer took ${s.ms} ms.` : "Starting the sound model."),
@@ -223,13 +274,30 @@ function render() {
   dirs.forEach(([d, b]) => b.setAttribute("aria-pressed", d === S.direction));
   knobs.forEach(f => f());
 
-  const active = S.mode === "autopilot" ? info.active : S.mode;
+  const active = info.active === "focus" || S.mode === "autopilot" ? info.active : S.mode;
   const [title, text, body, bad] = LIVE[active] ? LIVE[active]() : [FX[active] || "", OWN.includes(active) ? "This effect uses your four zone colours. Click a key to pick its zone, then choose a colour." : "This effect makes its own colours.", []];
   $("liveTitle").textContent = title;
-  $("liveText").textContent = (S.mode === "autopilot" && info.why ? `Autopilot chose ${AI[active][0]} because ${info.why}. ` : "") + text;
+  $("liveText").textContent = (S.mode === "autopilot" && AI[active] && info.why ? `Autopilot chose ${AI[active][0]} because ${info.why}. ` : "") + text;
   $("liveText").className = bad ? "err" : "";
-  $("liveBody").replaceChildren(...body);
+  const now = [...$("liveBody").childNodes];
+  if (now.length !== body.length || now.some((n, i) => n !== body[i])) $("liveBody").replaceChildren(...body);
 
+  const v = info.voice, f = info.focus;
+  if (v) {
+    $("talk").textContent = {missing: "Set up voice", downloading: `Downloading ${Math.round(v.progress * 100)}%`, ready: "Hold to speak", listening: "Listening…", thinking: "Thinking…"}[v.state];
+    $("talk").classList.toggle("on", v.state === "listening");
+    $("talk").style.setProperty("--p", (v.state === "downloading" ? v.progress : v.state === "listening" ? v.level : 0) * 100 + "%");
+    const spoke = v.error || (v.heard ? `Heard “${v.heard}”. ${v.answer}` : v.answer);
+    if (spoke !== render.spoke) { render.spoke = spoke; if (spoke) say(spoke, v.error); }
+    const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    $("left").textContent = clock(f.phase ? f.left : S.focus_minutes * 60);
+    $("run").style.setProperty("--v", f.phase ? (1 - f.left / f.length) * 100 + "%" : "0%");
+    $("run").parentElement.classList.toggle("rest", f.phase === "rest");
+    $("focusGo").textContent = f.phase ? "Stop" : "Start";
+    $("focusText").textContent = f.phase === "rest" ? "Break time." : f.phase ? `Working. ${f.rounds} round${f.rounds === 1 ? "" : "s"} done.` : "Work in calm light, then the keys tell you to take a break.";
+    for (const [id, k] of [["work", "focus_minutes"], ["rest", "break_minutes"]]) if (document.activeElement !== $(id)) $(id).value = S[k];
+    for (const [k, b] of Object.entries(alertButtons)) b.setAttribute("aria-checked", S[k]);
+  }
   const hot = info.hotkeys;
   if (hot) {
     const taken = hot.keys.filter(k => k[2]).map(k => k[0]);
