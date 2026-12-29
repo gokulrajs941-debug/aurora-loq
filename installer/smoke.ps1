@@ -26,6 +26,15 @@ if (-not $info.update.installed -or $info.error -or $info.tray_error) { throw "T
 $said = (Ask "/api/ask" '{"text":"rainy night in Tokyo"}').said
 "describe: $said"
 if ($said -notmatch "rain") { throw "The language model doesn't work" }
+$town = (Ask "/api/town" '{"name":"Chennai"}').settings.place
+"town: $($town.name) $($town.lat) $($town.lon)"
+if ($town.lat -ne 13.1) { throw "The town search doesn't work" }
+Ask "/api/set" '{"mode":"sky"}' | Out-Null
+Start-Sleep 6
+$sky = (Ask "/api/set").sky
+"sky: $($sky.weather), $($sky.temp) degrees, sun $($sky.sun) $($sky.error)"
+if ($sky.error -or $null -eq $sky.temp) { throw "The weather doesn't work" }
+Ask "/api/set" '{"mode":"rain"}' | Out-Null
 Ask "/api/camera" '{"on":true}' | Out-Null
 Start-Sleep 12
 $cam = (Ask "/api/set").camera

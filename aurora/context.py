@@ -17,6 +17,7 @@ NAMES = {
     "office": "winword excel powerpnt onenote acrobat notepad outlook olk",
 }
 LOOKUP = {n: k for k, v in NAMES.items() for n in v.split()}
+PATHS = {}                                  # program name -> file, for its icon. Memory only.
 SIZE = 6 + 3 + len(APPS)
 WIN = sys.platform == "win32"
 
@@ -54,7 +55,13 @@ def foreground(previous=("other", "")):
             return previous
         pid = w.DWORD()
         U.GetWindowThreadProcessId(h, ctypes.byref(pid))
-        name = psutil.Process(pid.value).name().lower().removesuffix(".exe")
+        p = psutil.Process(pid.value)
+        name = p.name().lower().removesuffix(".exe")
+        if name not in PATHS:
+            try:
+                PATHS[name] = p.exe()
+            except psutil.Error:
+                PATHS[name] = ""
         if name in LOOKUP:
             return LOOKUP[name], name
         r = w.RECT()
@@ -68,7 +75,7 @@ def foreground(previous=("other", "")):
 class Sensor:
     def __init__(self):
         self.cpu, self.active, self.app, self.battery, self.next = 0.0, 0.0, "other", False, 0.0
-        self.exe, self.known_games = "", {}
+        self.exe, self.known_games, self.locked = "", {}, False
 
     def update(self):
         now = time.monotonic()
@@ -77,7 +84,10 @@ class Sensor:
         self.next = now + 0.5
         self.cpu += (psutil.cpu_percent() / 100 - self.cpu) * 0.4
         self.active += ((idle_seconds() < 0.6) - self.active) * 0.05
-        self.app, self.exe = foreground((self.app, self.exe))
+        app, exe = foreground((self.app, self.exe))
+        self.locked = exe == "lockapp"
+        if not self.locked:
+            self.app, self.exe = app, exe
         if self.exe in self.known_games:          # you saved a look for it
             self.app = "game"
         try:

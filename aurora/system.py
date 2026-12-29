@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import psutil
 
+from . import sight
 from .effects import X, ramp
 
 WIN = sys.platform == "win32"
@@ -134,17 +135,20 @@ class Alerts:
                 self.show("notify", now, 1.6)
             self.note = note
 
-    def overlay(self, now):
-        """(colours, strength for each zone), or None."""
+    def overlay(self, now, kind_of_sight="all"):
+        """(colours, strength for each zone), or None. Each alert also has its own movement."""
+        colors = sight.SETS[kind_of_sight]
         if now >= self.until:
             return None
         t = now - self.began
         if self.now_showing == "notify":
             a = np.exp(-(((X * 1.6 - 0.2) - (t * 1.5 - 0.5)) / 0.28) ** 2)
-            return np.tile([0.6, 0.9, 1.0], (4, 1)), a
-        color = [1.0, 0.35, 0] if self.now_showing == "heat" else [1.0, 0, 0]
-        a = np.full(4, 0.5 - 0.5 * math.cos(t * math.tau))
-        return np.tile(color, (4, 1)), a
+            return np.tile(colors["note"], (4, 1)), a
+        if self.now_showing == "heat":              # a slow glow from the middle outwards
+            a = 0.5 - 0.5 * np.cos((t - np.abs(X - 0.5) * 0.5) * math.tau)
+            return np.tile(colors["heat"], (4, 1)), a
+        a = np.full(4, 1.0 if t % 1.25 < 0.18 or 0.32 < t % 1.25 < 0.5 else 0.0)      # two short blinks
+        return np.tile(colors["battery"], (4, 1)), a
 
 
 class Monitor(threading.Thread):
@@ -209,4 +213,5 @@ class Monitor(threading.Thread):
         battery = r.get("battery")
         v = np.clip([heat(r.get("cpu"), r.get("cpu_temp")), heat(r.get("gpu"), r.get("gpu_temp")),
                      r.get("memory") or 0, 1 - (100 if battery is None else battery) / 100], 0, 1)
-        return ramp([[0, .8, .5], [.6, .9, 0], [1, .45, 0], [1, .03, 0], [1, .03, 0]], v * 0.6)
+        load = sight.SETS[self.settings["sight"]]["load"]
+        return ramp(load + load[-1:], v * 0.6)

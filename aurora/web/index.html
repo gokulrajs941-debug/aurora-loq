@@ -99,6 +99,31 @@
       <p>The keys flash for a moment, whichever mode is on.</p>
       <div id="alertList"></div>
     </section>
+    <section id="sleeping" data-page="day">
+      <div class="head"><h2>Smart sleep</h2><button id="smart" class="switch" role="switch" aria-checked="true" aria-label="Smart sleep"><i></i></button></div>
+      <p id="sleepText"></p>
+    </section>
+    <section id="plan" data-page="day" class="two">
+      <h2>Daily schedule</h2>
+      <p id="planText"></p>
+      <ul id="entries"></ul>
+      <form id="addEntry">
+        <label>At <input id="at" type="time" value="21:00" required></label>
+        <div id="weekdays" role="group" aria-label="Days"></div>
+        <label>Do <select id="does" aria-label="What happens"></select></label>
+        <button class="main">Add</button>
+      </form>
+    </section>
+    <section id="weather" data-page="day">
+      <h2>Town for Sky mode</h2>
+      <p id="skyText"></p>
+      <form id="townForm" class="row"><input id="town" maxlength="60" placeholder="Your town" aria-label="Town"><button>Save</button></form>
+    </section>
+    <section id="sightBox" data-page="settings">
+      <h2>Colour vision</h2>
+      <p>Changes the alerts, meters and AI colours so they are easier to tell apart. Colours you choose yourself stay as they are.</p>
+      <div id="sight" class="seg" role="group" aria-label="Colour vision"></div>
+    </section>
     <section id="maker" data-page="make">
       <div class="head"><h2>Effect maker</h2><p>Pick a colour, then draw. Each row is a keyboard zone and each column is a moment.</p></div>
       <div class="tools">
@@ -153,7 +178,7 @@
       <p id="camText"></p>
       <table id="signs"></table>
     </section>
-    <section id="timing" data-page="settings" class="two">
+    <section id="timing" data-page="settings">
       <h2>Beat timing</h2>
       <p>If the keys flash after the beat, move this to the right. Bluetooth speakers often need it to the left, because their sound is late.</p>
       <label class="slide">Earlier by <input id="lead" type="range" min="-0.2" max="0.3" step="0.01"><output id="leadText"></output></label>

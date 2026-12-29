@@ -7,17 +7,18 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, context, effects, focus, game, habits, hotkeys, keys, looks, screen, speech, stats, system, update, vision, words
+from . import apps, audio, context, day, effects, focus, game, habits, hotkeys, keys, looks, screen, sight, sky, speech, stats, system, update, vision, words
 from .device import Keyboard
 
 FPS = 30
-AI_MODES = ["autopilot", "sound", "screen", "habits", "typing", "game", "system", "webcam"]
+AI_MODES = ["autopilot", "sound", "screen", "habits", "typing", "game", "system", "webcam", "sky", "apps"]
 MODES = AI_MODES + list(effects.EFFECTS) + ["cpu", "custom"]
 OWN_COLORS = {"static", "breathe", "wave", "aurora", "scanner", "rain", "heartbeat"}
 # Seconds to glide to a new colour, before the user's smoothing setting.
 GLIDE = {"habits": 1.2, "screen": 0.18, "sound": 0.05, "typing": 0.04, "cpu": 0.4,
-         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "custom": 0.0}
+         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "sky": 0.5, "apps": 0.35, "custom": 0.0}
 EXACT = {"static", "system", "focus", "custom"}       # shown as they are, without Boost
+MADE = {"sound", "screen", "game", "webcam", "sky", "apps"}       # colours nobody chose by hand
 
 DEFAULTS = {
     "on": True, "mode": "aurora", "colors": [[0, 150, 255], [0, 220, 170], [90, 90, 255], [200, 40, 255]],
@@ -26,6 +27,7 @@ DEFAULTS = {
     "auto_update": True,
     "alert_heat": True, "alert_battery": True, "alert_notify": True, "focus_minutes": 25, "break_minutes": 5,
     "games": {}, "beat_lead": 0.04, "custom": "", "customs": {},
+    "place": {}, "schedule": [], "smart_sleep": True, "sight": "all", "apps": {},
     "profiles": {},
 }
 RANGE = {"brightness": (0, 1), "speed": (.1, 3), "saturation": (0, 1.6), "smoothing": (0, 4),
@@ -56,12 +58,22 @@ def clean(changes):
     for k, v in changes.items():
         if k in RANGE:
             out[k] = _num(v, *RANGE[k])
-        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "alert_heat", "alert_battery", "alert_notify"):
+        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "smart_sleep", "alert_heat", "alert_battery", "alert_notify"):
             out[k] = bool(v)
         elif k == "mode":
             if v not in MODES:
                 raise ValueError(f"unknown mode {v!r}")
             out[k] = v
+        elif k == "sight":
+            if v not in sight.CHOICES:
+                raise ValueError("unknown kind of sight")
+            out[k] = v
+        elif k == "place":
+            out[k] = {"name": str(v["name"])[:60], "lat": _num(v["lat"], -90, 90), "lon": _num(v["lon"], -180, 180)} if v else {}
+        elif k == "apps":
+            out[k] = {str(n)[:80]: clean({"colors": c})["colors"] for n, c in list(v.items())[:200]}
+        elif k == "schedule":
+            out[k] = [entry(e) for e in v[:30]]
         elif k == "custom":
             out[k] = str(v)[:40]
         elif k == "direction":
@@ -77,6 +89,17 @@ def clean(changes):
         else:
             raise ValueError(f"unknown setting {k!r}")
     return out
+
+
+def entry(e):
+    """Check one line of the daily schedule."""
+    h, m = str(e["at"]).split(":")
+    do, days = str(e["do"])[:60], sorted({int(d) for d in e["days"]} & set(range(7)))
+    if not days:
+        raise ValueError("Choose at least one day.")
+    if do != "off" and not do.startswith("profile:") and do.removeprefix("mode:") not in MODES:
+        raise ValueError("Choose what should happen.")
+    return {"at": f"{int(_num(h, 0, 23)):02d}:{int(_num(m, 0, 59)):02d}", "days": days, "do": do}
 
 
 def animation(d):
@@ -112,6 +135,8 @@ class Engine(threading.Thread):
         self.viewers, self.tray_error, self.updater = 0, "", update.Updater(self)
         self.sensor.known_games = self.s["games"]
         self.camera = vision.Camera(self.gesture)
+        self.sky, self.apps, self.sleeper, self.clock = sky.Sky(self.s), apps.Apps(self.s), day.Sleeper(self.folder), time.time()
+        self.happened = ""
         self.stats, self.trying, self.trying_until = stats.Stats(self.folder), None, 0.0
         self._guess, self._guess_at = np.zeros((4, 3)), 0.0
 
@@ -251,6 +276,34 @@ class Engine(threading.Thread):
         hotkeys.act(self, action)
         return "Done: " + text.strip().rstrip(".!?")
 
+    def town(self, name):
+        name = str(name).strip()[:60]
+        self.set({"place": sky.find_town(name) if name else {}})
+
+    def app_look(self, action, name=""):
+        mine = dict(self.s["apps"])
+        if action == "save":
+            if not self.sensor.exe:
+                raise ValueError("Open the app first, then come back here and save.")
+            mine[self.sensor.exe] = [list(c) for c in self.s["colors"]]
+        else:
+            mine.pop(name, None)
+        self.s["apps"] = mine
+        self.save()
+
+    def follow_schedule(self):
+        """Do what the daily schedule says for the minutes since the last look."""
+        before, self.clock = self.clock, time.time()
+        for e in day.due(self.s["schedule"], before, self.clock):
+            do = e["do"]
+            if do == "off":
+                self.set({"on": False})
+            elif do.startswith("mode:"):
+                self.set({"mode": do[5:], "on": True})
+            elif do[8:] in self.s["profiles"]:
+                self.set({**self.s["profiles"][do[8:]], "on": True})
+            self.happened = f"{e['at']} {do.split(':', 1)[-1]}"
+
     def gesture(self, action):
         hotkeys.act(self, action)
         self.blink()
@@ -308,6 +361,10 @@ class Engine(threading.Thread):
             return self.focus.colors()
         if mode == "webcam":
             return self.camera.colors() if self.camera.live else np.array(self.s["colors"]) / 255 * 0.35
+        if mode == "sky":
+            return self.sky.colors(self.phase)
+        if mode == "apps":
+            return self.apps.colors(self.sensor.exe, context.PATHS.get(self.sensor.exe, ""))
         if mode == "custom":
             a = self.trying if time.monotonic() < self.trying_until else self.s["customs"].get(self.s["custom"])
             return looks.play(a, self.phase) if a else np.array(self.s["colors"]) / 255
@@ -320,6 +377,8 @@ class Engine(threading.Thread):
         self.sensor.update()
         self.phase += dt * s["speed"]
         self.focus.update()
+        if time.time() // 60 != self.clock // 60:
+            self.follow_schedule()
         self.active = "focus" if self.focus.phase else self.choose() if s["mode"] == "autopilot" else s["mode"]
         if time.monotonic() < self.trying_until:
             self.active = "custom"
@@ -333,9 +392,14 @@ class Engine(threading.Thread):
         if self.active not in EXACT:
             out = lift(out, s["boost"], s["floor"])
         if self.active == "game":
-            out = self.reactions.apply(out, self.eyes.danger.level, time.monotonic())
-        away = not self.focus.phase and s["idle_minutes"] > 0 and context.idle_seconds() > s["idle_minutes"] * 60
-        goal = 0.0 if away or not s["on"] else 1.0
+            out = self.reactions.apply(out, self.eyes.danger.level, time.monotonic(), sight.SETS[s["sight"]]["danger"])
+        if self.active in MADE:
+            out = sight.shift(out, s["sight"])
+        c = self.camera
+        watching = self.active in ("screen", "game", "sound") and time.monotonic() - self.ears.last_audio < 3 or self.sensor.app in ("game", "media")
+        light = self.sleeper.update(context.idle_seconds(), s["idle_minutes"] * 60, s["smart_sleep"], watching,
+                                    time.monotonic() - c.seen if c.live else None, self.sensor.locked)
+        goal = 0.0 if not s["on"] else 1.0 if self.focus.phase else light
         self.dim += (goal - self.dim) * min(1, dt * 4)
         if abs(goal - self.dim) < 0.004:
             self.dim = goal
@@ -343,7 +407,7 @@ class Engine(threading.Thread):
             self.stats.add(self.active, dt)
         out = out * s["brightness"] * self.dim * 255
         now = time.monotonic()
-        warning = self.monitor.alerts.overlay(now) if s["on"] else None
+        warning = self.monitor.alerts.overlay(now, s["sight"]) if s["on"] else None
         if warning:                       # shown even while the keys sleep
             c, a = warning
             out = out + (c * 255 * max(s["brightness"], 0.4) - out) * a[:, None]
@@ -389,7 +453,7 @@ class Engine(threading.Thread):
         return {"settings": self.s, "device": self.kb.status, "active": self.active, "why": self.why,
                 "error": self.error, "hotkeys": self.hotkeys.info(), "context": self.sensor.snapshot(),
                 "update": self.updater.info(), "tray_error": self.tray_error,
-                "camera": self.camera.info(),
+                "camera": self.camera.info(), "sky": self.sky.info(), "sleep": self.sleeper.info(), "app": self.sensor.exe,
                 "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
                 "alert": self.monitor.alerts.now_showing if time.monotonic() < self.monitor.alerts.until else None,
                 "game": {"exe": self.sensor.exe, "danger": round(self.eyes.danger.level, 2),

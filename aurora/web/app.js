@@ -12,6 +12,8 @@ const AI = {
   game: ["Game", "Your look for each game, plus blasts and low health"],
   system: ["System", "Heat, load, memory and battery"],
   webcam: ["Webcam", "Colours from your expression, and hand signs"],
+  sky: ["Sky", "The sun and weather where you are"],
+  apps: ["App colours", "Matches the app you're using"],
 };
 const FX = {static: "Static", breathe: "Breathe", wave: "Wave", rainbow: "Rainbow", aurora: "Aurora", scanner: "Scanner",
   fire: "Fire", rain: "Rain", heartbeat: "Heartbeat", cpu: "CPU meter"};
@@ -120,6 +122,8 @@ const PREVIEW = {
   autopilot: (t, i) => PREVIEW[["sound", "game", "typing", "habits"][Math.floor(t / 2.5) % 4]](t, i),
   game: (t, i) => { const p = t % 3; return p < .5 ? mul([255, 150, 50], 1 - p) : p > 1.8 ? mul([255, 0, 0], .3 + .7 * sin(t * 7)) : [[40, 60, 200], [80, 40, 200], [80, 40, 200], [40, 60, 200]][i]; },
   system: (t, i) => blend([[0, 204, 128], [153, 230, 0], [255, 115, 0]], .05 + .25 * sin(t * .5 + i * 1.3)),
+  sky: (t, i) => blend([[10, 14, 90], [150, 40, 150], [255, 110, 30], [120, 200, 255], [60, 150, 255], [255, 130, 40], [120, 40, 150]], t * .05 + i * .03),
+  apps: (t, i) => [[[0, 122, 204], [31, 156, 240]], [[29, 185, 84], [15, 138, 58]], [[88, 101, 242], [64, 78, 237]], [[234, 67, 53], [251, 188, 5]]][Math.floor(t / 1.6) % 4][i > 1 ? 1 : 0],
   webcam: (t, i) => blend([[255, 160, 0], [255, 60, 110], [0, 120, 255], [0, 200, 190]], t * .1 + i * .08),
   sound: (t, i) => mul([[255, 0, 76], [190, 0, 255], [40, 60, 255], [0, 216, 255]][i], .2 + .8 * sin(t * (4 + i * 1.7) + i) ** 2),
   screen: (t, i) => blend([[20, 90, 200], [240, 150, 60], [60, 160, 80], [180, 60, 90]], t * .08 + i * .13),
@@ -167,7 +171,7 @@ const dirs = [[-1, "← Left"], [1, "Right →"]].map(([d, n]) => { const b = el
 document.addEventListener("keydown", e => {
   if (!S || e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input,button,summary")) return;
   if (e.key === " ") { e.preventDefault(); set({on: !S.on}); }
-  else if (/^[1-8]$/.test(e.key)) set({mode: Object.keys(AI)[e.key - 1]});
+  else if (/^[0-9]$/.test(e.key)) set({mode: Object.keys(AI)[e.key - 1]});
 });
 
 $("power").onclick = () => set({on: !S.on});
@@ -198,7 +202,7 @@ $("focusGo").onclick = () => post("focus", {on: !info.focus.phase});
 $("work").onchange = () => set({focus_minutes: Math.min(120, Math.max(1, +$("work").value || 25))});
 $("rest").onchange = () => set({break_minutes: Math.min(60, Math.max(1, +$("rest").value || 5))});
 const alertButtons = {};
-for (const [k, name, text] of [["alert_heat", "Too hot", "Orange pulse when the processor or graphics chip stays very hot"], ["alert_battery", "Low battery", "Red pulse at 20, 10 and 5 percent"], ["alert_notify", "New notification", "A light runs across the keys. Off during focus time"]]) {
+for (const [k, name, text] of [["alert_heat", "Too hot", "A slow glow from the middle when the processor or graphics chip stays very hot"], ["alert_battery", "Low battery", "Two quick blinks at 20, 10 and 5 percent"], ["alert_notify", "New notification", "A light runs across the keys. Off during focus time"]]) {
   const b = alertButtons[k] = el("button", {className: "switch", role: "switch", ariaLabel: name, onclick: () => set({[k]: !S[k]})}, el("i"));
   $("alertList").append(el("div", {className: "opt"}, el("div", {}, name, el("span", {textContent: text})), b));
 }
@@ -219,7 +223,20 @@ const nice = exe => exe.replace(/[-_.]+/g, " ").replace(/(^| )\w/g, c => c.toUpp
 
 const SIGNS = {fist: "a fist", palm: "an open hand", thumb_up: "a thumb up", thumb_down: "a thumb down", victory: "a V sign", point: "a pointing finger", love: "a love sign"};
 const camButton = el("button", {className: "main", onclick: () => post("camera", {on: !info.camera.on})});
+const appSave = el("button", {textContent: "Use my zone colours for this app", onclick: async () => { if (await post("app", {action: "save"})) toast("Saved for that app."); }}), appList = el("ul");
+const WEATHER = {clear: "clear", cloudy: "cloudy", rain: "rain", storm: "a thunderstorm", snow: "snow", fog: "fog"};
 const LIVE = {
+  sky() {
+    const s = info.sky, up = s.sun > 0 ? `The sun is ${s.sun}° above the horizon` : `The sun is ${-s.sun}° below the horizon`;
+    return [s.place || "Sky", s.error || (s.place ? `${up}. The weather is ${WEATHER[s.weather]}${s.temp == null ? "" : `, ${Math.round(s.temp)}°C`}. Weather data by Open-Meteo.com.` : "It uses the clock only. Choose your town on the My day page to follow the real sun and weather."), [], s.error];
+  },
+  apps() {
+    const mine = Object.keys(S.apps), exe = info.app;
+    appSave.hidden = !exe;
+    if (appList.dataset.n !== mine.join()) { appList.dataset.n = mine.join();
+      appList.replaceChildren(...mine.map(n => el("li", {}, el("button", {textContent: nice(n), onclick: () => paint(S.apps[n].map(c => [...c]))}), el("button", {className: "quiet", textContent: "Forget", onclick: () => post("app", {action: "forget", name: n})})))); }
+    return [exe ? nice(exe) : "App colours", "Known apps have a ready look. For any other app, the colours come from its icon.", [appSave, appList]];
+  },
   game() {
     const g = info.game, saved = Object.keys(S.games);
     gameBars.replaceChildren(bar("Low health", g.danger, Math.round(g.danger * 100) + "%"), bar("Blast", g.blast, Math.round(g.blast * 100) + "%"));

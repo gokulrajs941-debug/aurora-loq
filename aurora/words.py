@@ -180,7 +180,7 @@ class Language:
 
 MODE_WORDS = {"autopilot": "autopilot", "auto pilot": "autopilot", "automatic": "autopilot", "music": "sound", "sound": "sound",
               "screen": "screen", "movie": "screen", "habits": "habits", "habit": "habits", "typing": "typing", "game": "game",
-              "gaming": "game", "system": "system", "webcam": "webcam", "camera": "webcam"}
+              "gaming": "game", "system": "system", "webcam": "webcam", "camera": "webcam", "sky": "sky", "weather": "sky", "apps": "apps", "app": "apps"}
 ORDERS = [
     (r"(lights?|keyboard|it|everything) off|(turn|switch) off|go dark|lights out", "off"),
     (r"(lights?|keyboard|it|everything) (back )?on$|(turn|switch) on", "on"),

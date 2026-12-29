@@ -41,6 +41,8 @@ To try the app without touching the keyboard: `start.bat --simulate`
 | Game | Your saved look for each game, or the screen's colours. Flashes on explosions (YAMNet) and pulses red when the screen's edges turn red. |
 | System | Processor, graphics, memory and battery, one zone each, from green to red. |
 | Webcam | Seven small MediaPipe networks read your expression (smile, surprise, frown, calm) and hand signs. Off until you turn it on. |
+| Sky | The real height of the sun in your town, worked out on the laptop, with the current weather from [Open-Meteo](https://open-meteo.com/) on top. |
+| App colours | A ready look for well-known programs. For others, clustering finds the main colours of the program's icon. |
 | Autopilot | Fixed rules that choose one of the modes above from the current app and sound. |
 
 If the lights look dim, raise Boost and Minimum glow. The keyboard already runs at its highest hardware level,
@@ -70,6 +72,14 @@ for lights on. Hold a sign still for a moment. They work in every mode while the
 Shows how long each mode ran, at what hours, and how well the habit network knows your taste. For that it hides some of
 your looks, learns from the rest, guesses the hidden ones, and compares itself with always guessing your average look.
 
+## My day
+
+- **Schedule:** a profile, a mode or lights off at set times on set days.
+- **Smart sleep:** learns how long your usual pauses are and dims after a longer one. It stays on while you watch or play,
+  goes dark when Windows is locked, and uses the webcam to notice you leaving if the webcam is on.
+- **Colour vision** (in Settings): alerts, meters and AI colours that are easier to tell apart with red-green or
+  blue-yellow colour blindness.
+
 ## Focus timer and alerts
 
 The focus timer shows calm light that runs down zone by zone, then warm light for the break, until you stop it.
@@ -86,7 +96,7 @@ Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is runnin
 | L | Lights on or off | E | Next effect |
 | 1 to 5 | Autopilot, Music, Screen, Habits, Typing | R | Surprise colours |
 | + and - | Brighter, dimmer | T | I like this now |
-| 6, 7, 8 | Game, System, Webcam | F | Focus timer on or off |
+| 6 to 0 | Game, System, Webcam, Sky, App colours | F | Focus timer on or off |
 | V | Hold and speak | O | Open the window |
 
 ## Privacy
@@ -94,6 +104,9 @@ Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is runnin
 Sound, screen pictures and key presses are handled in memory and thrown away. Key presses become a zone
 number at once. Habits are stored in `%LOCALAPPDATA%\AuroraLOQ` with the time, the type of app, processor load
 and your colours. The control window works only on this laptop.
+
+Sky mode sends the town you type to Open-Meteo, then its position rounded to about 10 km. Without a town it sends
+nothing. The length of your pauses is kept in `pauses.json` as plain seconds. The app looks on GitHub for updates.
 
 The webcam opens only when you turn it on in the controls, and it is always off after a restart. A picture is looked at
 once in memory and thrown away. The stats are counts in `%LOCALAPPDATA%\AuroraLOQ\stats.json` and never leave the laptop.

@@ -221,6 +221,7 @@ class Camera(threading.Thread):
         super().__init__(daemon=True)
         self.on, self.on_order, self.vision, self.error = False, on_order, None, ""
         self.face, self.sign, self.order, self.order_at, self.ms, self.live = "", None, "", 0.0, 0.0, False
+        self.seen = 0.0                      # when it last saw a face
         self.mood = np.array(LOOKS["calm"])
         self.votes = deque(maxlen=5)
 
@@ -240,6 +241,7 @@ class Camera(threading.Thread):
         if b is None:
             self.face = ""
         else:
+            self.seen = now
             self.votes.append(expression(b))
             self.face = max(set(self.votes), key=self.votes.count)
             self.mood = np.array(LOOKS[self.face])
@@ -260,7 +262,7 @@ class Camera(threading.Thread):
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
                 if not cap.isOpened():
                     raise OSError("no webcam answered. Another app may be using it, or its privacy switch is on")
-                gestures, missed = Gestures(), 0
+                gestures, missed, self.seen = Gestures(), 0, time.monotonic()
                 while self.on:
                     start = time.monotonic()
                     ok, frame = cap.read()

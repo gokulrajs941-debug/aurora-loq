@@ -1,6 +1,6 @@
 "use strict";
 // The pages behind the tabs: effect maker, sharing, stats and webcam. app.js runs first and owns S, info and post.
-const PAGES = {lights: "Lights", make: "Effect maker", day: "Focus and alerts", stats: "AI stats", settings: "Settings"};
+const PAGES = {lights: "Lights", make: "Effect maker", day: "My day", stats: "AI stats", settings: "Settings"};
 const pageButtons = {};
 function openPage(p) {
   for (const [n, b] of Object.entries(pageButtons)) { b.setAttribute("aria-selected", n === p); b.tabIndex = n === p ? 0 : -1; }
@@ -125,6 +125,7 @@ for (const [k, t] of [["Wave", "Next effect"], ["Thumb up", "Brighter"], ["Thumb
 $("lead").oninput = () => set({beat_lead: +$("lead").value});
 
 window.renderPages = () => {
+  renderDay();
   const c = info.camera;
   $("cam").setAttribute("aria-checked", c.on); $("camOn").hidden = !c.on;
   $("camText").textContent = c.error || (c.on ? "Watching for hand signs. Hold a sign still for a moment. The signs work in every mode." : "Off. It opens only when you turn it on, and it is always off after a restart. Pictures never leave this laptop's memory.");
@@ -142,5 +143,36 @@ window.renderPages = () => {
       el("button", {className: "quiet", textContent: "Delete", ariaLabel: "Delete " + n, onclick: () => post("custom", {do: "delete", name: n})}))));
   }
 };
+// My day ---------------------------------------------------------------------
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], chosen = new Set([0, 1, 2, 3, 4, 5, 6]);
+DAYS.forEach((d, i) => { const b = el("button", {type: "button", textContent: d, ariaPressed: "true", onclick: () => { chosen.has(i) ? chosen.delete(i) : chosen.add(i); b.setAttribute("aria-pressed", chosen.has(i)); }}); $("weekdays").append(b); });
+const doing = d => d === "off" ? "Lights off" : d.startsWith("mode:") ? nameOf(d.slice(5)) : "Profile " + d.slice(8);
+const spanOf = d => d.length === 7 ? "every day" : d.join() === "0,1,2,3,4" ? "Monday to Friday" : d.join() === "5,6" ? "weekends" : d.map(i => DAYS[i]).join(", ");
+$("addEntry").onsubmit = async e => {
+  e.preventDefault();
+  const list = [...S.schedule, {at: $("at").value, days: [...chosen].sort(), do: $("does").value}].sort((a, b) => a.at < b.at ? -1 : 1);
+  if (await post("set", {schedule: list})) toast("Added to your day.");
+};
+$("townForm").onsubmit = async e => { e.preventDefault(); const d = await post("town", {name: $("town").value}); if (d) { $("town").value = ""; toast(d.settings.place.name ? "Town set to " + d.settings.place.name : "Town removed."); } };
+$("smart").onclick = () => set({smart_sleep: !S.smart_sleep});
+const SIGHT = {all: "All colours", redgreen: "Red-green", blueyellow: "Blue-yellow"}, sightButtons = Object.entries(SIGHT).map(([k, t]) => { const b = el("button", {textContent: t, onclick: () => set({sight: k})}); $("sight").append(b); return [k, b]; });
+function renderDay() {
+  const key = JSON.stringify([S.schedule, Object.keys(S.profiles)]);
+  if (key !== renderDay.key) {
+    renderDay.key = key;
+    $("entries").replaceChildren(...S.schedule.map((x, i) => el("li", {}, el("div", {className: "entry"}, el("b", {textContent: x.at}), " " + doing(x.do), el("span", {textContent: spanOf(x.days)})),
+      el("button", {className: "quiet", textContent: "Delete", ariaLabel: `Delete ${x.at} ${doing(x.do)}`, onclick: () => set({schedule: S.schedule.filter((_, j) => j !== i)})}))));
+    const keep = $("does").value;
+    $("does").replaceChildren(...Object.keys(S.profiles).map(n => el("option", {value: "profile:" + n, textContent: "Profile " + n})), ...Object.keys(AI).concat(Object.keys(FX)).map(m => el("option", {value: "mode:" + m, textContent: nameOf(m)})), el("option", {value: "off", textContent: "Lights off"}));
+    if (keep) $("does").value = keep;
+    $("planText").textContent = S.schedule.length ? "Changes happen at these times while the app is running." : "Set looks for study, gaming and sleep. Save a profile on the Lights page first if you want your own colours.";
+  }
+  $("skyText").textContent = info.sky.place ? `${info.sky.place}. Leave the box empty and press Save to remove it.` : "Used for the real sunrise, sunset and weather. The town's name goes to Open-Meteo, and nothing else about you does.";
+  $("smart").setAttribute("aria-checked", S.smart_sleep);
+  const z = info.sleep;
+  $("sleepText").textContent = !S.smart_sleep ? `Off. The keys go dark after ${S.idle_minutes} minutes without a key or mouse.` : !S.idle_minutes ? "“Sleep after” is set to 0, so the keys stay on unless Windows is locked."
+    : `Dims after ${z.patience} seconds without a key or mouse, goes dark after ${S.idle_minutes} minutes, and stays on while you watch or play. ${z.learned < 10 ? "It is still learning how long your pauses are." : `That time comes from your last ${z.learned} pauses.`} With the webcam on, it also notices when you leave.`;
+  sightButtons.forEach(([k, b]) => b.setAttribute("aria-pressed", S.sight === k));
+}
 drawGrid();
 if (info) renderPages();

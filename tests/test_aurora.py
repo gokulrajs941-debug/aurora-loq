@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run
-from aurora import audio, beat, context, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, screen, server, speech, stats, system, update, vision, words
+from aurora import apps, audio, beat, context, day, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, screen, server, sight, sky, speech, stats, system, update, vision, words
 
 
 class FakeHid:
@@ -226,7 +226,7 @@ class App(unittest.TestCase):
         self.e.focus_timer(True)
         for _ in range(60): self.e.step(0.033)
         self.assertEqual(self.e.active, "focus"); self.assertLess(self.e.shown[0][0], 30)
-        self.e.monitor.alerts.show("battery", time.monotonic() - 0.5, 5)
+        self.e.monitor.alerts.show("battery", time.monotonic() - 0.05, 5)
         self.e.step(0.033); self.assertGreater(self.e.shown[0][0], 200)
 
     def test_effect_maker_and_sharing(self):
@@ -345,6 +345,59 @@ class Webcam(unittest.TestCase):
         v = vision.Vision(); img = np.full((480, 640, 3), 90, np.uint8)
         self.assertIsNone(v.hand(img)); self.assertIsNone(v.face(img))
         b = np.zeros(52); self.assertEqual(vision.expression(b), "calm"); b[[44, 45]] = 0.8; self.assertEqual(vision.expression(b), "smile")
+
+
+class Day(unittest.TestCase):
+    def test_sun_height(self):
+        # Equator at the March equinox: overhead at noon, on the horizon at 6 and 18. Then midsummer in Stockholm.
+        noon = 1742472000 + 7 * 60                       # 20 March 2025, 12:07 UTC
+        self.assertGreater(sky.sun(0, 0, noon)[0], 89); self.assertAlmostEqual(sky.sun(0, 0, noon - 6 * 3600)[0], 0, delta=1)
+        self.assertTrue(sky.sun(0, 0, noon - 3600)[1]); self.assertFalse(sky.sun(0, 0, noon + 3600)[1])
+        self.assertAlmostEqual(sky.sun(59.3, 18.1, 1750502880)[0], 54.1, delta=0.5)
+
+    def test_sky_colours(self):
+        s = sky.Sky({"place": {"name": "x", "lat": 0, "lon": 0}}); s.next, s.known = 9e9, {"name": "x", "lat": 0, "lon": 0}; noon = 1742472420
+        for w in ("clear", "cloudy", "rain", "storm", "snow", "fog"):
+            s.weather = w
+            for t in range(40): c = s.colors(t / 5, noon); self.assertTrue(((c >= 0) & (c <= 1)).all())
+        s.weather = "clear"; day_, night = s.colors(0, noon).mean(), s.colors(0, noon + 43200).mean(); self.assertGreater(day_, night * 3)
+        low = s.colors(0, noon + 21000); self.assertGreater(low[0, 0], low[0, 2]); self.assertGreater(low[0, 0], low[3, 0])       # sunset glows on the left
+        self.assertEqual([sky.kind(c) for c in (0, 3, 45, 61, 75, 81, 86, 95)], ["clear", "cloudy", "fog", "rain", "snow", "rain", "snow", "storm"])
+
+    def test_weather_is_asked_for_by_town_only(self):
+        with mock.patch.object(sky, "ask", return_value={"results": [{"name": "Chennai", "country": "India", "latitude": 13.0878, "longitude": 80.2785}]}):
+            self.assertEqual(sky.find_town("chennai"), {"name": "Chennai, India", "lat": 13.1, "lon": 80.3})
+        with mock.patch.object(sky, "ask", side_effect=AssertionError("asked without a town")): sky.Sky({"place": {}}).colors(0)
+
+    def test_schedule(self):
+        at = lambda h, m, s=0: time.mktime((2026, 12, 28, h, m, s, 0, 0, -1))          # a Monday
+        e = [{"at": "21:30", "days": [0], "do": "off"}, {"at": "21:30", "days": [1], "do": "mode:fire"}]
+        self.assertEqual(day.due(e, at(21, 29, 40), at(21, 30, 2)), e[:1]); self.assertEqual(day.due(e, at(21, 30, 2), at(21, 31, 1)), [])
+        self.assertEqual(day.due(e, at(20, 0), at(22, 0)), [])                          # woke from a long sleep
+        for bad in ({"at": "9", "days": [1], "do": "off"}, {"at": "9:00", "days": [], "do": "off"}, {"at": "9:00", "days": [1], "do": "mode:x"}):
+            with self.assertRaises(ValueError): engine.clean({"schedule": [bad]})
+
+    def test_smart_sleep_learns(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = day.Sleeper(d); self.assertEqual(s.patience, 90)
+            for _ in range(20): s.update(100, 300, watching=True); s.update(0, 300)
+            self.assertAlmostEqual(s.patience, 130); self.assertAlmostEqual(day.Sleeper(d).patience, 130)
+            self.assertEqual([s.update(i, 300) for i in (100, 140, 310)], [1, .25, 0]); self.assertEqual(s.update(310, 300, watching=True), 1)
+            self.assertEqual(s.update(600, 300, face=1), 1); self.assertEqual(s.update(30, 300, face=25), 0); self.assertEqual(s.update(1, 300, locked=True), 0)
+            self.assertEqual(s.update(200, 300, smart=False), 1); self.assertEqual(s.update(9999, 0), 1)
+
+    def test_colour_blind_sets_stay_apart(self):
+        for k in ("redgreen", "blueyellow"):
+            seen = sight.seen(sight.SETS[k]["load"], k); far = np.linalg.norm(seen[0] - seen[-1])
+            usual = sight.seen(sight.SETS["all"]["load"], k); self.assertGreater(far, 0.7); self.assertGreater(far, np.linalg.norm(usual[0] - usual[-1]))
+        pair = np.array([[.9, .3, .1], [.45, .6, .1]]); gap = lambda c: np.linalg.norm(np.subtract(*sight.seen(c, "redgreen")))
+        self.assertGreater(gap(sight.shift(pair, "redgreen")), gap(pair) * 1.3)
+
+    def test_app_colours(self):
+        px = np.zeros((1024, 4)); px[:500] = [0, .2, .8, 1]; px[500:900] = [.8, .1, .1, 1]; c = apps.look(px)
+        self.assertGreater(c[0, 2], .9); self.assertGreater(c[3, 0], .9); self.assertEqual(apps.look(np.tile([.5, .5, .5, 1], (1024, 1))).shape, (4, 3))
+        a = apps.Apps({"apps": {"mine": [[255, 0, 0]] * 4}}); self.assertEqual(a.colors("mine", "")[0, 0], 1); self.assertGreater(a.colors("spotify", "")[0, 1], .6)
+        if sys.platform == "win32": self.assertGreater(apps.icon_pixels(r"C:\Windows\explorer.exe")[:, 3].max(), .5)
 
 
 class Updates(unittest.TestCase):

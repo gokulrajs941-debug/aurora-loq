@@ -47,9 +47,9 @@ class Reactions:
             self.flash *= math.exp(-dt * 5)
         return self.flash
 
-    def apply(self, c, danger, t):
+    def apply(self, c, danger, t, warn=(1.0, 0, 0)):
         out = c + (np.array([1.0, 0.55, 0.15]) - c) * self.flash
         if danger > 0.15:
             beat = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 7))
-            out = out * (1 - danger) + np.array([1.0, 0, 0]) * beat * danger
+            out = out * (1 - danger) + np.array(warn) * beat * danger
         return np.clip(out, 0, 1)

@@ -22,7 +22,7 @@ def start(engine):
         from pystray import Menu, MenuItem as Item
         from .engine import AI_MODES
         names = {"autopilot": "Autopilot", "sound": "Music", "screen": "Screen", "habits": "Habits", "typing": "Typing",
-                 "game": "Game", "system": "System", "webcam": "Webcam"}
+                 "game": "Game", "system": "System", "webcam": "Webcam", "sky": "Sky", "apps": "App colours"}
         def mode(m):
             return Item(names[m], lambda: engine.set({"mode": m, "on": True}), radio=True,
                         checked=lambda item: engine.s["mode"] == m)

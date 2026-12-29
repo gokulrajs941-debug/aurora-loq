@@ -108,6 +108,10 @@ def make(engine, port=0):
                     if d.get("reset"):
                         engine.stats.reset()
                     return self.reply(200, engine.stats.info(engine.habits))
+                elif path == "/api/town":
+                    engine.town(d.get("name", ""))
+                elif path == "/api/app":
+                    engine.app_look(d.get("action"), str(d.get("name", "")))
                 elif path == "/api/update":
                     if d["do"] == "check":
                         engine.updater.check()
@@ -128,7 +132,7 @@ def make(engine, port=0):
                 else:
                     return self.reply(404, {"error": "not found"})
                 self.reply(200, engine.info())
-            except (ValueError, KeyError, TypeError, AttributeError) as e:
+            except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
                 self.reply(400, {"error": str(e)})
 
     class Server(ThreadingHTTPServer):
