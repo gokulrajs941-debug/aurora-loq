@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 WEB = Path(__file__).parent / "web"
 FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-         "/app.js": ("app.js", "text/javascript")}
+         "/app.js": ("app.js", "text/javascript"), "/pages.js": ("pages.js", "text/javascript")}
 
 
 def make(engine, port=0):
@@ -100,6 +100,14 @@ def make(engine, port=0):
                     return self.reply(200, {**engine.info(), "said": said})
                 elif path == "/api/voice":
                     {"install": engine.voice.install, "start": engine.voice.start, "stop": engine.voice.stop}[d["do"]]()
+                elif path == "/api/camera":
+                    engine.camera.on = bool(d["on"])
+                elif path == "/api/custom":
+                    return self.reply(200, {**engine.info(), "result": engine.custom(d)})
+                elif path == "/api/stats":
+                    if d.get("reset"):
+                        engine.stats.reset()
+                    return self.reply(200, engine.stats.info(engine.habits))
                 elif path == "/api/update":
                     if d["do"] == "check":
                         engine.updater.check()

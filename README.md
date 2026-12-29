@@ -34,12 +34,13 @@ To try the app without touching the keyboard: `start.bat --simulate`
 
 | Mode | What drives it |
 | --- | --- |
-| Music | YAMNet, a pretrained deep network (521 sound classes), picks the palette. An FFT moves the zones with bass, mids and treble. |
+| Music | Finds the tempo and predicts each beat, so the flash lands on it. YAMNet, a pretrained deep network (521 sound classes), together with the key and tempo places the song between sad and happy, calm and wild, which sets the colours. |
 | Screen | K-means clustering finds the main colour in each quarter of the screen. |
 | Habits | A small neural network trained on your laptop from the looks you mark with "I like this now". |
 | Typing | Learns your normal speed online and shows how far above or below it you are, with a ripple from the side you press. |
 | Game | Your saved look for each game, or the screen's colours. Flashes on explosions (YAMNet) and pulses red when the screen's edges turn red. |
 | System | Processor, graphics, memory and battery, one zone each, from green to red. |
+| Webcam | Seven small MediaPipe networks read your expression (smile, surprise, frown, calm) and hand signs. Off until you turn it on. |
 | Autopilot | Fixed rules that choose one of the modes above from the current app and sound. |
 
 If the lights look dim, raise Boost and Minimum glow. The keyboard already runs at its highest hardware level,
@@ -53,6 +54,21 @@ your words with about 50 scenes and mixes the colours of the closest ones.
 To speak instead, press "Set up voice" once (108 MB download, 124 MB on disk), then hold Ctrl+Alt+V while you talk.
 Moonshine, a small English speech model, runs on the processor. It can mishear short orders; the window shows what it
 heard.
+
+## Effect maker and sharing
+
+Draw an animation with up to 32 steps on a grid: one row for each zone, one column for each moment. Any look can be
+sent to a friend as a code or a small `.aurora` file. It holds colours and settings only.
+
+## Webcam hand signs
+
+Wave for the next effect, thumb up or down for brightness, V sign for surprise colours, fist for lights off, open hand
+for lights on. Hold a sign still for a moment. They work in every mode while the webcam is on.
+
+## AI stats
+
+Shows how long each mode ran, at what hours, and how well the habit network knows your taste. For that it hides some of
+your looks, learns from the rest, guesses the hidden ones, and compares itself with always guessing your average look.
 
 ## Focus timer and alerts
 
@@ -70,7 +86,7 @@ Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is runnin
 | L | Lights on or off | E | Next effect |
 | 1 to 5 | Autopilot, Music, Screen, Habits, Typing | R | Surprise colours |
 | + and - | Brighter, dimmer | T | I like this now |
-| 6 and 7 | Game, System | F | Focus timer on or off |
+| 6, 7, 8 | Game, System, Webcam | F | Focus timer on or off |
 | V | Hold and speak | O | Open the window |
 
 ## Privacy
@@ -78,6 +94,9 @@ Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is runnin
 Sound, screen pictures and key presses are handled in memory and thrown away. Key presses become a zone
 number at once. Habits are stored in `%LOCALAPPDATA%\AuroraLOQ` with the time, the type of app, processor load
 and your colours. The control window works only on this laptop.
+
+The webcam opens only when you turn it on in the controls, and it is always off after a restart. A picture is looked at
+once in memory and thrown away. The stats are counts in `%LOCALAPPDATA%\AuroraLOQ\stats.json` and never leave the laptop.
 
 The microphone is open only while you hold the talk key or button, for 8 seconds at most, and the recording is never
 saved. For notification alerts the app reads the number of the newest notification, never its text or sender. A game's
@@ -100,6 +119,9 @@ GitHub builds, installs and tests it on every push. Publishing a release whose t
 `v2.0.0`, adds the installer to it a few minutes later. To build it on Windows: `pip install -r requirements.txt pyinstaller`, then
 `pyinstaller installer/aurora.spec`, then `iscc installer\aurora.iss` with Inno Setup 6.
 
+- The tempo can come out at half or double speed, and songs without a steady pulse fall back to simple bass flashes.
+- The song's mood is an estimate from a few measurements, not a judgement of the song.
+
 ## Notebook
 
 `Aurora_LOQ.ipynb` holds all the code in one place, with explanations and small AI experiments. It rebuilds the
@@ -119,3 +141,5 @@ The keyboard protocol was documented by [L5P-Keyboard-RGB](https://github.com/4J
 (Apache 2.0, same licence text), compressed to 8-bit numbers. Voice uses
 [Moonshine tiny](https://github.com/usefulsensors/moonshine) (MIT), downloaded in the
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) format.
+The hand and face networks are from [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0, same licence
+text), converted to ONNX.

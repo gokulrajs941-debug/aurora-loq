@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run
-from aurora import audio, context, device, effects, engine, focus, game, habits, hotkeys, keys, screen, server, speech, system, update, words
+from aurora import audio, beat, context, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, screen, server, speech, stats, system, update, vision, words
 
 
 class FakeHid:
@@ -229,6 +229,34 @@ class App(unittest.TestCase):
         self.e.monitor.alerts.show("battery", time.monotonic() - 0.5, 5)
         self.e.step(0.033); self.assertGreater(self.e.shown[0][0], 200)
 
+    def test_effect_maker_and_sharing(self):
+        fx = {"frames": [[[255, 0, 0]] * 4, [[0, 0, 255]] * 4], "step": 0.5, "smooth": True}
+        self.assertEqual(self.e.custom({"do": "save", "name": "Two", "effect": fx}), "Two"); self.assertEqual(self.e.s["mode"], "custom")
+        np.testing.assert_allclose(looks.play(fx, 0.25)[0], [0.5, 0, 0.5]); np.testing.assert_allclose(looks.play({**fx, "smooth": False}, 0.25)[0], [1, 0, 0])
+        code = self.e.custom({"do": "share", "name": "Two", "effect": True})
+        self.assertEqual(self.e.custom({"do": "load", "code": code[:30] + "\n" + code[30:]}), "Two 2")      # line breaks from chat apps
+        self.assertEqual(self.e.s["customs"]["Two 2"], self.e.s["customs"]["Two"])
+        self.assertEqual(engine.Engine(self.tmp.name).s["customs"]["Two"]["step"], 0.5)
+        self.e.set({"mode": "wave", "brightness": 0.5}); code = self.e.custom({"do": "share"}); self.e.set({"mode": "fire"})
+        self.assertEqual(self.e.custom({"do": "load", "code": code}), "Shared look"); self.assertEqual((self.e.s["mode"], self.e.s["brightness"]), ("wave", 0.5))
+        before = json.dumps(self.e.s)
+        for bad in ("hello", "AURORA1.@@@", "AURORA1.", looks.share("x", {"frames": []}), looks.share("x", {"frames": [[[1, 2]]], "step": 1}),
+                    looks.share("x", {"mode": "nope"}), looks.share("x", {"frames": 5, "step": 1})):
+            with self.assertRaises((ValueError, TypeError, KeyError)): self.e.custom({"do": "load", "code": bad})
+        self.assertEqual(json.dumps(self.e.s), before)
+
+    def test_stats_count_only_lit_time(self):
+        self.e.set({"mode": "fire"})
+        for _ in range(60): self.e.step(1)
+        self.assertAlmostEqual(self.e.stats.info(self.e.habits)["modes"]["fire"], 1, 1)
+        self.e.set({"on": False}); 
+        for _ in range(60): self.e.step(1)
+        self.assertLess(self.e.stats.d["modes"]["fire"], 1.1); self.e.stats.save()
+        self.assertEqual(len(stats.Stats(self.tmp.name).d["hours"]), 24)
+
+    def test_webcam_is_off_at_the_start(self):
+        self.assertFalse(self.e.camera.on); self.assertNotIn("camera", self.e.s)
+
     def test_second_start_finds_the_first(self):
         opened, file = [], Path(self.tmp.name) / "running.json"
         note = [file]
@@ -276,6 +304,47 @@ class App(unittest.TestCase):
         self.assertEqual(call("/api/set", {"mode": "wave"}, **{"X-Key": key, "Host": "evil.example"}), 403)
         self.assertEqual(call("/api/set", {"mode": "nope"}, **{"X-Key": key}), 400)
         self.assertEqual(self.e.s["mode"], "fire")
+
+
+class Beats(unittest.TestCase):
+    def test_predicts_the_beat(self):
+        r, n = 44100, 44100 * 14
+        for bpm in (90, 128):
+            x, clicks = np.random.default_rng(0).normal(0, 0.003, n), np.arange(0.4, 13.8, 60 / bpm)
+            for t in clicks:
+                q = np.arange(int(0.08 * r)) / r; i = int(t * r); m = min(len(q), n - i); x[i:i + m] += (0.6 * np.exp(-q * 40) * np.sin(377 * q))[:m]
+            b = beat.Beat(r)
+            for i in range(0, n, 1100): b.feed(x[i:i + 1100].astype(np.float32), 50 + (i + 1100) / r)
+            self.assertAlmostEqual(b.bpm, bpm, delta=1)
+            since = b.phase(63.5)[0]; true = 13.5 - clicks[clicks <= 13.5].max()
+            self.assertLess(abs((since - true + 0.2) % b.period - 0.2), 0.03)
+            self.assertGreater(b.pulse(63.5 - since + 0.01), 0.8); self.assertEqual(b.pulse(70), 0)
+
+    def test_key_and_mood_colours(self):
+        r, t = 48000, np.arange(48000 * 2) / 48000
+        chord = lambda *n: sum(np.sin(2 * np.pi * 261.63 * 2 ** (k / 12) * t) for k in n)
+        self.assertEqual(mood.key(mood.notes(chord(0, 4, 7, 12), r))[:2], (0, True))
+        self.assertEqual(mood.key(mood.notes(chord(9, 12, 16, 21), r))[:2], (9, False))
+        m = mood.Mood(); m.happy = m.wild = 0.8; hot = m.palette(); m.happy = m.wild = -0.8; cold = m.palette()
+        self.assertGreater(hot[:, 0].mean(), hot[:, 2].mean() + 0.3); self.assertGreater(cold[:, 2].mean(), cold[:, 0].mean() + 0.3)
+
+
+class Webcam(unittest.TestCase):
+    def test_signs_must_be_held_and_fire_once(self):
+        g = vision.Gestures(); got = [g.see("thumb_up", 0.5, i / 10) for i in range(30)]
+        self.assertEqual(got.count("thumb_up"), 1); self.assertIsNone(got[3])
+        g.see(None, 0, 3.1); self.assertIn("fist", [g.see("fist", 0.5, 3.2 + i / 10) for i in range(12)])
+        g = vision.Gestures(); self.assertEqual({g.see(("fist", "none")[i % 2], 0.5, i / 10) for i in range(20)}, {None})
+
+    def test_wave(self):
+        g = vision.Gestures(); got = [g.see("palm", 0.5 + 0.15 * np.sin(i / 10 * 9), i / 10) for i in range(16)]
+        self.assertIn("wave", got); self.assertNotIn("palm", got)
+        g = vision.Gestures(); got = [g.see("palm", 0.2 + i * 0.03, i / 10) for i in range(20)]; self.assertNotIn("wave", got)
+
+    def test_empty_picture_and_expressions(self):
+        v = vision.Vision(); img = np.full((480, 640, 3), 90, np.uint8)
+        self.assertIsNone(v.hand(img)); self.assertIsNone(v.face(img))
+        b = np.zeros(52); self.assertEqual(vision.expression(b), "calm"); b[[44, 45]] = 0.8; self.assertEqual(vision.expression(b), "smile")
 
 
 class Updates(unittest.TestCase):

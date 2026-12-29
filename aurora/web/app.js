@@ -5,12 +5,13 @@ const KEY = location.hash.slice(1);
 
 const AI = {
   autopilot: ["Autopilot", "Picks the best AI mode for what you're doing"],
-  sound: ["Music", "Recognises what's playing and moves with it"],
+  sound: ["Music", "Lights on the beat, colours from the song's mood"],
   screen: ["Screen", "Follows the colours of your game or film"],
   habits: ["Habits", "Uses the colours you taught it for this moment"],
   typing: ["Typing", "Reacts to your speed and rhythm"],
   game: ["Game", "Your look for each game, plus blasts and low health"],
   system: ["System", "Heat, load, memory and battery"],
+  webcam: ["Webcam", "Colours from your expression, and hand signs"],
 };
 const FX = {static: "Static", breathe: "Breathe", wave: "Wave", rainbow: "Rainbow", aurora: "Aurora", scanner: "Scanner",
   fire: "Fire", rain: "Rain", heartbeat: "Heartbeat", cpu: "CPU meter"};
@@ -119,6 +120,7 @@ const PREVIEW = {
   autopilot: (t, i) => PREVIEW[["sound", "game", "typing", "habits"][Math.floor(t / 2.5) % 4]](t, i),
   game: (t, i) => { const p = t % 3; return p < .5 ? mul([255, 150, 50], 1 - p) : p > 1.8 ? mul([255, 0, 0], .3 + .7 * sin(t * 7)) : [[40, 60, 200], [80, 40, 200], [80, 40, 200], [40, 60, 200]][i]; },
   system: (t, i) => blend([[0, 204, 128], [153, 230, 0], [255, 115, 0]], .05 + .25 * sin(t * .5 + i * 1.3)),
+  webcam: (t, i) => blend([[255, 160, 0], [255, 60, 110], [0, 120, 255], [0, 200, 190]], t * .1 + i * .08),
   sound: (t, i) => mul([[255, 0, 76], [190, 0, 255], [40, 60, 255], [0, 216, 255]][i], .2 + .8 * sin(t * (4 + i * 1.7) + i) ** 2),
   screen: (t, i) => blend([[20, 90, 200], [240, 150, 60], [60, 160, 80], [180, 60, 90]], t * .08 + i * .13),
   habits: (t, i) => blend([[25, 150, 255], [0, 200, 180], [255, 100, 30], [170, 40, 10]], t * .06 + i * .04),
@@ -165,7 +167,7 @@ const dirs = [[-1, "← Left"], [1, "Right →"]].map(([d, n]) => { const b = el
 document.addEventListener("keydown", e => {
   if (!S || e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input,button,summary")) return;
   if (e.key === " ") { e.preventDefault(); set({on: !S.on}); }
-  else if (/^[1-7]$/.test(e.key)) set({mode: Object.keys(AI)[e.key - 1]});
+  else if (/^[1-8]$/.test(e.key)) set({mode: Object.keys(AI)[e.key - 1]});
 });
 
 $("power").onclick = () => set({on: !S.on});
@@ -215,6 +217,8 @@ const meterBox = el("div", {className: "meters"}, ...meters);
 const gameText = el("p"), gameList = el("ul"), gameBars = el("div"), gameSave = el("button", {textContent: "Save this look for the game", onclick: async () => { if (await post("game", {action: "save"})) toast("Saved. The keys use this look whenever that game is in front."); }});
 const nice = exe => exe.replace(/[-_.]+/g, " ").replace(/(^| )\w/g, c => c.toUpperCase());
 
+const SIGNS = {fist: "a fist", palm: "an open hand", thumb_up: "a thumb up", thumb_down: "a thumb down", victory: "a V sign", point: "a pointing finger", love: "a love sign"};
+const camButton = el("button", {className: "main", onclick: () => post("camera", {on: !info.camera.on})});
 const LIVE = {
   game() {
     const g = info.game, saved = Object.keys(S.games);
@@ -236,7 +240,7 @@ const LIVE = {
   focus() { return ["Focus timer", info.focus.phase === "rest" ? "Break time. Stand up and look at something far away." : "Calm light while you work. The zones go dark one by one as the time runs down.", []]; },
   sound() {
     const s = info.sound;
-    return [MOODS[s.mood], s.error || (s.ms ? `YAMNet, a deep neural network, recognises 521 kinds of sound. Last answer took ${s.ms} ms.` : "Starting the sound model."),
+    return [(["calm", "warm", "energetic"].includes(s.mood) && s.feel ? `${s.feel[0].toUpperCase() + s.feel.slice(1)} music` : MOODS[s.mood]) + (s.sure > .25 ? `, ${s.bpm} beats a minute` : ""), s.error || (s.ms ? `YAMNet, a deep neural network, recognises 521 kinds of sound. The colours come from the song's mood, its key${s.key ? ` (probably ${s.key})` : ""} and its tempo.` : "Starting the sound model."),
       [meterBox, ...s.top.map(([n, v]) => bar(n, v, Math.round(v * 100) + "%"))], s.error];
   },
   screen() {
@@ -251,6 +255,12 @@ const LIVE = {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 300 110"); svg.setAttribute("preserveAspectRatio", "none");
     const line = document.createElementNS(svg.namespaceURI, "polyline"); line.setAttribute("points", pts); line.setAttribute("fill", "none"); line.setAttribute("stroke", "currentColor"); line.setAttribute("stroke-width", "2"); line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
     return ["Your colour habits", t, [svg, el("p", {textContent: "Training error, falling as the network learns."})]];
+  },
+  webcam() {
+    const c = info.camera, face = {smile: "a smile", surprise: "a surprised face", frown: "a frown", calm: "a calm face"}[c.face];
+    camButton.textContent = c.on ? "Turn the webcam off" : "Turn the webcam on";
+    return ["Webcam", c.error || (!c.on ? "The webcam is off. It opens only when you turn it on here, and it is always off after a restart. Pictures stay in this laptop's memory and are never saved."
+      : !c.live ? "Starting the webcam…" : `It sees ${face || "no face"}${c.sign && c.sign !== "none" ? ` and ${SIGNS[c.sign] || "a hand"}` : c.sign ? " and a hand" : ""}. It reads the shape of a face, not what you feel.`), [camButton], c.error];
   },
   typing() {
     const t = info.typing;
@@ -284,6 +294,7 @@ function render() {
   const now = [...$("liveBody").childNodes];
   if (now.length !== body.length || now.some((n, i) => n !== body[i])) $("liveBody").replaceChildren(...body);
 
+  if (window.renderPages) renderPages();
   const v = info.voice, f = info.focus;
   if (v) {
     $("talk").textContent = {missing: "Set up voice", downloading: `Downloading ${Math.round(v.progress * 100)}%`, ready: "Hold to speak", listening: "Listening…", thinking: "Thinking…"}[v.state];

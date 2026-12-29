@@ -11,6 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .beat import Beat
+from .mood import Mood
+
 MODELS = Path(__file__).resolve().parent.parent / "models"
 WINDOW = 15600                       # 0.975 s at 16 kHz, YAMNet's input
 BANDS = [(35, 140), (140, 600), (600, 2600), (2600, 9000)]
@@ -111,6 +114,7 @@ class Listener(threading.Thread):
         self.mood, self._cand, self._votes, self.top, self.ms = "quiet", "quiet", 0, [], 0.0
         self.impact, self.quick = 0.0, False      # quick: answer twice as often, for games
         self.error, self.model, self.next_open = "", None, 0.0
+        self.tempo, self.song, self.fresh, self.bright = Beat(), Mood(), [], 0.4
         self.pa = self.stream = None
         self.lock = threading.Lock()
 
@@ -123,6 +127,7 @@ class Listener(threading.Thread):
             self.buf = np.roll(self.buf, -n)
             self.buf[-n:] = mono[-n:]
             self.last_audio = time.monotonic()
+            self.fresh = (self.fresh + [mono.copy()])[-60:]
 
     def _open(self):
         self.next_open = time.monotonic() + 5
@@ -131,7 +136,8 @@ class Listener(threading.Thread):
             self.pa = pa.PyAudio()
             d = self.pa.get_default_wasapi_loopback()
             ch, self.rate = int(d["maxInputChannels"]), int(d["defaultSampleRate"])
-            self.buf = np.zeros(self.rate * 2, np.float32)
+            self.buf, self.fresh = np.zeros(self.rate * 2, np.float32), []
+            self.tempo.set_rate(self.rate)
 
             def cb(data, n, info, status):
                 self.feed(np.frombuffer(data, np.float32).reshape(-1, ch).mean(1))
@@ -156,12 +162,19 @@ class Listener(threading.Thread):
     def analyse(self):
         """Update the four bands and the beat from the newest 2048 samples."""
         with self.lock:
-            x = self.buf[-2048:].copy()
+            x, new, heard = self.buf[-2048:].copy(), self.fresh, self.last_audio
+            self.fresh = []
+        if new:
+            if heard - self.tempo.end > 1.5 + sum(map(len, new)) / self.rate:
+                self.tempo.reset()               # a pause: start counting afresh
+            self.tempo.feed(np.concatenate(new), heard)
         if time.monotonic() - self.last_audio > 0.3:   # loopback sends nothing in silence
             x[:] = 0
         mag = np.abs(np.fft.rfft(x * np.hanning(2048))) / 512
         f = np.fft.rfftfreq(2048, 1 / self.rate)
         e = np.array([np.sqrt((mag[(f >= a) & (f < b)] ** 2).sum()) for a, b in BANDS])
+        if e.sum() > 1e-4:
+            self.bright += (float((e * [0, .33, .67, 1]).sum() / e.sum()) - self.bright) * 0.02
         self.peak = np.maximum(np.maximum(self.peak * 0.997, e), 2e-3)
         level = np.clip(e / self.peak, 0, 1)
         self.bands = np.where(level > self.bands, level, self.bands * 0.82 + level * 0.18)
@@ -183,6 +196,10 @@ class Listener(threading.Thread):
         rms = float(np.sqrt((x ** 2).mean()))
         self.top = [] if rms < 0.0008 else \
             [[self.model.names[i], round(float(p[i]), 3)] for i in p.argsort()[::-1][:5]]
+        if rms > 0.0008 and p[self.model.idx["Music"]] > 0.2:
+            with self.lock:
+                long = self.buf.copy()
+            self.song.update(long, self.rate, p, self.model.idx, self.tempo.bpm if self.tempo.sure > 0.25 else 0, self.bright)
         m = self.model.mood(p, rms)
         self._votes = self._votes + 1 if m == self._cand else 1
         self._cand = m
@@ -214,8 +231,18 @@ class Listener(threading.Thread):
             time.sleep(1 / 40)
 
 
-def colors(listener, sensitivity=1.0, flash=0.5):
-    pal = np.array(PALETTES[listener.mood])
+def colors(listener, sensitivity=1.0, flash=0.5, lead=0.04, now=None):
+    """Colours from the song's mood, movement from its bands, flashes on the predicted beat."""
+    now = time.monotonic() if now is None else now
+    music = listener.mood in MUSIC
+    pal = listener.song.palette() if music else np.array(PALETTES[listener.mood])
     lv = np.clip(listener.bands * sensitivity, 0, 1) ** 1.3
+    sure = listener.tempo.sure if music and now - listener.tempo.end < 1.5 else 0
+    if sure > 0.25:
+        hit = listener.tempo.pulse(now, lead)
+        # The look moves one zone along every four beats.
+        pal = np.roll(pal, listener.tempo.phase(now + lead)[1] // 4 % 4, 0)
+        c = pal * (0.08 + 0.55 * lv + 0.45 * hit * max(0.35, lv.max()))[:, None]
+        return np.clip(c + hit * 0.35 * flash * lv.max(), 0, 1)
     c = pal * (0.10 + 0.90 * lv)[:, None]
     return np.clip(c + listener.beat * 0.6 * flash * lv[:, None], 0, 1)

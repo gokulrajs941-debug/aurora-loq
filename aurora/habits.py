@@ -76,6 +76,7 @@ class Habits:
         self.file = Path(folder) / "habits.jsonl"
         self.lock = threading.Lock()
         self.examples, self.net, self.hist, self.fit, self.busy, self.version = [], None, [], None, False, 0
+        self.check = None
         if self.file.exists():
             for line in self.file.read_text("utf-8").splitlines():
                 try:
@@ -106,12 +107,27 @@ class Habits:
                 # How far off it is on your own examples, as a share of full brightness.
                 self.fit = round(float(np.abs(self.net.forward(x[-n:])[-1] - y[-n:]).mean()), 3) if n else None
                 self.version += 1
+                self.check = self.examine(x[-n:], y[-n:], x[:-n], y[:-n], w[:-n]) if n >= 4 else None
             finally:
                 self.busy = False
 
+    @staticmethod
+    def examine(x, y, x0, y0, w0):
+        """Hide some examples, train on the rest, and see how far off the guess is. "simple" always guesses the average look."""
+        n, k = len(x), min(5, len(x))
+        order, off, simple = np.random.default_rng(1).permutation(n), [], []
+        for hidden in np.array_split(order, k):
+            seen = np.setdiff1d(order, hidden)
+            net, _ = train(np.concatenate([x0, x[seen]]), np.concatenate([y0, y[seen]]),
+                           np.concatenate([w0, np.ones(len(seen))]), steps=350)
+            off.append(np.abs(net.forward(x[hidden])[-1] - y[hidden]).mean(1))
+            simple.append(np.abs(y[seen].mean(0) - y[hidden]).mean(1))
+        return {"off": round(float(np.concatenate(off).mean()), 3), "simple": round(float(np.concatenate(simple).mean()), 3), "tests": n}
+
     def teach(self, context, zones):
-        e = {"time": int(time.time()), "context": context,
-             "zones": np.round(np.asarray(zones, float), 3).tolist()}
+        z = np.asarray(zones, float)
+        e = {"time": int(time.time()), "context": context, "zones": np.round(z, 3).tolist(),
+             "miss": round(float(np.abs(self.predict(context) - z).mean()), 3)}      # its guess before it was told
         self.file.parent.mkdir(parents=True, exist_ok=True)
         with open(self.file, "a", encoding="utf-8") as f:
             f.write(json.dumps(e) + "\n")

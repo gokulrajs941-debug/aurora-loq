@@ -1,7 +1,7 @@
 name: windows app
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   release:
     types: [published]
 permissions:

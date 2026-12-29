@@ -13,6 +13,7 @@
   <h1>Aurora LOQ</h1>
   <p id="device" role="status"></p>
   <button id="allow" hidden>Use this keyboard</button>
+  <button id="camOn" hidden title="Turn the webcam off"><i></i>Webcam on</button>
   <span class="gap"></span>
   <button id="quit" class="quiet">Quit</button>
   <button id="power" class="switch" role="switch" aria-checked="true" aria-label="Keyboard lights" title="Lights on or off (Space)"><i></i></button>
@@ -23,19 +24,21 @@
     <div id="board"></div>
   </section>
 
-  <form id="ask" aria-label="Ask for lights in words">
+  <div id="pages" role="tablist" aria-label="Pages"></div>
+
+  <form id="ask" data-page="lights" aria-label="Ask for lights in words">
     <input id="say" maxlength="200" autocomplete="off" placeholder="Describe a look: rainy night in Tokyo" aria-label="Describe a look or give an order">
     <button class="main">Light it up</button>
     <button id="talk" type="button"></button>
     <p id="answer" role="status"></p>
   </form>
 
-  <nav aria-label="Lighting modes">
+  <nav data-page="lights" aria-label="Lighting modes">
     <div id="ai" class="deck"></div>
     <div id="fx" class="deck small"></div>
   </nav>
 
-  <section id="colour">
+  <section id="colour" data-page="lights">
     <h2>Colour</h2>
     <div id="zones" class="seg" role="group" aria-label="Zone to edit"></div>
     <div class="mix">
@@ -50,7 +53,7 @@
     <div id="scenes"></div>
   </section>
 
-  <section id="tune">
+  <section id="tune" data-page="lights">
     <h2>Controls</h2>
     <div id="dials"></div>
     <div id="dir" class="seg" role="group" aria-label="Effect direction"></div>
@@ -61,7 +64,7 @@
     </details>
   </section>
 
-  <div id="side">
+  <div id="side" data-page="lights">
     <section id="live">
       <h2 id="liveTitle"></h2>
       <p id="liveText"></p>
@@ -75,8 +78,13 @@
         <button id="undo" class="quiet">Undo last</button>
       </div>
     </section>
+    <section>
+      <h2>Profiles</h2>
+      <form id="save"><input id="pname" maxlength="40" placeholder="Name this setup" aria-label="Profile name" required><button>Save</button></form>
+      <ul id="profiles"></ul>
+    </section>
   </div>
-    <section id="focus">
+    <section id="focus" data-page="day">
       <h2>Focus timer</h2>
       <p id="focusText"></p>
       <div class="clock"><b id="left">25:00</b><i id="run"></i></div>
@@ -86,22 +94,76 @@
         <label>Break <input id="rest" type="number" min="1" max="60"> min</label>
       </div>
     </section>
-    <section id="alerts">
+    <section id="alerts" data-page="day">
       <h2>Alerts</h2>
       <p>The keys flash for a moment, whichever mode is on.</p>
       <div id="alertList"></div>
     </section>
-    <section>
-      <h2>Profiles</h2>
-      <form id="save"><input id="pname" maxlength="40" placeholder="Name this setup" aria-label="Profile name" required><button>Save</button></form>
-      <ul id="profiles"></ul>
+    <section id="maker" data-page="make">
+      <div class="head"><h2>Effect maker</h2><p>Pick a colour, then draw. Each row is a keyboard zone and each column is a moment.</p></div>
+      <div class="tools">
+        <label class="well"><input id="ink" type="color" value="#ff3d9a"><span>Colour</span></label>
+        <div id="inks"></div>
+        <button id="dark">Eraser</button>
+        <span class="gap"></span>
+        <button id="fewer" aria-label="One step fewer">−</button><span id="count"></span><button id="more" aria-label="One step more">+</button>
+      </div>
+      <div id="grid"></div>
+      <div class="tools">
+        <button id="playIt" class="main">Play on the keys</button>
+        <label class="slide">Step <input id="step" type="range" min="0.05" max="1.5" step="0.05" value="0.2"><output id="stepText"></output></label>
+        <button id="smooth" aria-pressed="true">Smooth</button>
+        <button id="shift">Make it chase</button>
+        <button id="wild">Surprise me</button>
+        <button id="wipe" class="quiet">Clear</button>
+      </div>
+      <form id="keep" class="row"><input id="ename" maxlength="40" placeholder="Name this effect" aria-label="Effect name" required><button class="main">Save effect</button></form>
     </section>
-    <section id="shortcuts">
+    <section id="mine" data-page="make">
+      <h2>My effects</h2>
+      <ul id="customs"></ul>
+      <p id="noCustoms">Effects you save appear here.</p>
+    </section>
+    <section id="sharing" data-page="make">
+      <h2>Share a look</h2>
+      <p>Send a friend the code, or the file. It holds colours and an effect, nothing about you.</p>
+      <button id="shareNow">Share the look on my keys</button>
+      <div id="shared" hidden>
+        <textarea id="code" readonly rows="4" aria-label="Share code"></textarea>
+        <div class="row"><button id="copy" class="main">Copy code</button><button id="file">Save as file</button></div>
+      </div>
+    </section>
+    <section id="loading" data-page="make">
+      <h2>Load a friend's look</h2>
+      <form id="load"><textarea id="paste" rows="4" placeholder="Paste a code that starts with AURORA1." aria-label="Friend's code"></textarea>
+        <div class="row"><button class="main">Load it</button><label class="pick">Open a file<input id="openFile" type="file" accept=".aurora,.txt"></label></div></form>
+    </section>
+    <section id="learned" data-page="stats" class="wide">
+      <h2>How well it knows your taste</h2>
+      <div id="tiles"></div>
+      <p id="verdict"></p>
+      <div id="guesses"></div>
+    </section>
+    <section id="byMode" data-page="stats"><h2>Time in each mode</h2><div id="modeBars"></div></section>
+    <section id="byHour" data-page="stats" class="two"><h2>When your lights are on</h2><div id="hourBars"></div>
+      <details><summary>Show as a table</summary><table id="hourTable"></table></details>
+      <button id="forget" class="quiet">Clear these counts</button></section>
+    <section id="webcam" data-page="settings">
+      <div class="head"><h2>Webcam</h2><button id="cam" class="switch" role="switch" aria-checked="false" aria-label="Webcam"><i></i></button></div>
+      <p id="camText"></p>
+      <table id="signs"></table>
+    </section>
+    <section id="timing" data-page="settings" class="two">
+      <h2>Beat timing</h2>
+      <p>If the keys flash after the beat, move this to the right. Bluetooth speakers often need it to the left, because their sound is late.</p>
+      <label class="slide">Earlier by <input id="lead" type="range" min="-0.2" max="0.3" step="0.01"><output id="leadText"></output></label>
+    </section>
+    <section id="shortcuts" data-page="settings">
       <div class="head"><h2>Shortcuts</h2><button id="hot" class="switch" role="switch" aria-checked="true" aria-label="Shortcuts in all apps"><i></i></button></div>
       <p id="hotText"></p>
       <dl id="keys"></dl>
     </section>
-    <footer>
+    <footer data-page="settings">
       <p id="version" role="status"></p>
       <button id="update"></button>
       <span class="gap"></span>
@@ -111,5 +173,6 @@
 </main>
 <div id="toast" role="alert"></div>
 <script src="app.js"></script>
+<script src="pages.js"></script>
 </body>
 </html>

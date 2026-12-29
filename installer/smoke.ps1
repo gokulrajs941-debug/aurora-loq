@@ -26,6 +26,11 @@ if (-not $info.update.installed -or $info.error -or $info.tray_error) { throw "T
 $said = (Ask "/api/ask" '{"text":"rainy night in Tokyo"}').said
 "describe: $said"
 if ($said -notmatch "rain") { throw "The language model doesn't work" }
+Ask "/api/camera" '{"on":true}' | Out-Null
+Start-Sleep 12
+$cam = (Ask "/api/set").camera
+"webcam without a camera: $($cam.error)"
+if ($cam.error -match "module|DLL|onnx" -or $cam.on) { throw "The webcam part is not packed correctly" }
 if (-not (Test-Path "$([Environment]::GetFolderPath('Startup'))\Aurora LOQ.lnk")) { throw "No startup shortcut" }
 
 Install

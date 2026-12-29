@@ -7,17 +7,17 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, context, effects, focus, game, habits, hotkeys, keys, screen, speech, system, update, words
+from . import audio, context, effects, focus, game, habits, hotkeys, keys, looks, screen, speech, stats, system, update, vision, words
 from .device import Keyboard
 
 FPS = 30
-AI_MODES = ["autopilot", "sound", "screen", "habits", "typing", "game", "system"]
-MODES = AI_MODES + list(effects.EFFECTS) + ["cpu"]
+AI_MODES = ["autopilot", "sound", "screen", "habits", "typing", "game", "system", "webcam"]
+MODES = AI_MODES + list(effects.EFFECTS) + ["cpu", "custom"]
 OWN_COLORS = {"static", "breathe", "wave", "aurora", "scanner", "rain", "heartbeat"}
 # Seconds to glide to a new colour, before the user's smoothing setting.
 GLIDE = {"habits": 1.2, "screen": 0.18, "sound": 0.05, "typing": 0.04, "cpu": 0.4,
-         "game": 0.12, "system": 0.8, "focus": 0.3}
-EXACT = {"static", "system", "focus"}       # shown as they are, without Boost
+         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "custom": 0.0}
+EXACT = {"static", "system", "focus", "custom"}       # shown as they are, without Boost
 
 DEFAULTS = {
     "on": True, "mode": "aurora", "colors": [[0, 150, 255], [0, 220, 170], [90, 90, 255], [200, 40, 255]],
@@ -25,12 +25,12 @@ DEFAULTS = {
     "sensitivity": 1.0, "boost": 0.7, "floor": 0.12, "flash": 0.5, "idle_minutes": 5, "gains": [1.0, 1.0, 1.0], "allow_unlisted": False, "hotkeys": True,
     "auto_update": True,
     "alert_heat": True, "alert_battery": True, "alert_notify": True, "focus_minutes": 25, "break_minutes": 5,
-    "games": {},
+    "games": {}, "beat_lead": 0.04, "custom": "", "customs": {},
     "profiles": {},
 }
 RANGE = {"brightness": (0, 1), "speed": (.1, 3), "saturation": (0, 1.6), "smoothing": (0, 4),
          "sensitivity": (.2, 3), "boost": (0, 1), "floor": (0, .6), "flash": (0, 1), "idle_minutes": (0, 60),
-         "focus_minutes": (1, 120), "break_minutes": (1, 60)}
+         "beat_lead": (-.2, .3), "focus_minutes": (1, 120), "break_minutes": (1, 60)}
 PROFILE_KEYS = ["mode", "colors", "brightness", "speed", "saturation", "smoothing", "direction", "sensitivity",
                 "boost", "floor", "flash"]
 
@@ -62,6 +62,8 @@ def clean(changes):
             if v not in MODES:
                 raise ValueError(f"unknown mode {v!r}")
             out[k] = v
+        elif k == "custom":
+            out[k] = str(v)[:40]
         elif k == "direction":
             out[k] = 1 if float(v) >= 0 else -1
         elif k == "colors":
@@ -75,6 +77,14 @@ def clean(changes):
         else:
             raise ValueError(f"unknown setting {k!r}")
     return out
+
+
+def animation(d):
+    """Check an effect that came from the effect maker, from disk or from a friend."""
+    frames = d["frames"]
+    if not 1 <= len(frames) <= 32:
+        raise ValueError("an effect needs 1 to 32 steps")
+    return {"frames": [clean({"colors": f})["colors"] for f in frames], "step": _num(d["step"], .05, 5), "smooth": bool(d.get("smooth"))}
 
 
 class Engine(threading.Thread):
@@ -101,6 +111,8 @@ class Engine(threading.Thread):
         self.language_lock = threading.Lock()
         self.viewers, self.tray_error, self.updater = 0, "", update.Updater(self)
         self.sensor.known_games = self.s["games"]
+        self.camera = vision.Camera(self.gesture)
+        self.stats, self.trying, self.trying_until = stats.Stats(self.folder), None, 0.0
         self._guess, self._guess_at = np.zeros((4, 3)), 0.0
 
     # settings -----------------------------------------------------------
@@ -112,6 +124,7 @@ class Engine(threading.Thread):
         try:
             d = json.loads(self._file.read_text("utf-8"))
             prof, games = d.pop("profiles", {}), d.pop("games", {})
+            self.s["customs"] = {str(n)[:40]: animation(a) for n, a in d.pop("customs", {}).items()}
             self.s.update(clean({k: v for k, v in d.items() if k in DEFAULTS}))
             self.s["profiles"] = {str(n)[:40]: clean(p) for n, p in prof.items()}
             self.s["games"] = {str(n)[:80]: clean(g) for n, g in games.items()}
@@ -147,6 +160,42 @@ class Engine(threading.Thread):
         else:
             raise ValueError("unknown action")
         self.save()
+
+    def custom(self, d):
+        """The effect maker: save, try or delete an animation. Also shares any look, or loads a friend's."""
+        do, name, customs = d.get("do"), str(d.get("name", "")).strip()[:40], self.s["customs"]
+        if do == "try":
+            self.trying, self.trying_until = animation(d["effect"]), time.monotonic() + 4
+            return name
+        if do == "share":
+            look = customs.get(name) if d.get("effect") else self.s["profiles"].get(name) if name else {k: self.s[k] for k in PROFILE_KEYS}
+            if not look or look.get("mode") == "custom":
+                raise ValueError("Share this one from the effect maker.")
+            return looks.share(name or "Shared look", look)
+        if do == "save":
+            if not name:
+                raise ValueError("Give the effect a name.")
+            if name not in customs and len(customs) >= 60:
+                raise ValueError("Delete an effect first. 60 is the most.")
+            customs[name] = animation(d["effect"])
+            self.set({"mode": "custom", "custom": name, "on": True})
+        elif do == "delete":
+            customs.pop(name, None)
+            if self.s["mode"] == "custom" and self.s["custom"] == name:
+                self.set({"mode": "aurora"})
+        elif do == "load":
+            name, look = looks.unshare(d["code"])
+            moving = "frames" in look
+            look = animation(look) if moving else clean({k: v for k, v in look.items() if k in PROFILE_KEYS})
+            box, base, n = customs if moving else self.s["profiles"], name, 2
+            while name in box:                  # never write over one of yours
+                name, n = f"{base[:36]} {n}", n + 1
+            box[name] = look
+            self.set({"mode": "custom", "custom": name, "on": True} if moving else {**look, "on": True})
+        else:
+            raise ValueError("unknown action")
+        self.save()
+        return name
 
     def teach(self):
         """Teach the colours the user chose, or the ones on show if the mode makes its own."""
@@ -202,6 +251,10 @@ class Engine(threading.Thread):
         hotkeys.act(self, action)
         return "Done: " + text.strip().rstrip(".!?")
 
+    def gesture(self, action):
+        hotkeys.act(self, action)
+        self.blink()
+
     def blink(self):
         self._blink = time.monotonic() + 0.3
 
@@ -230,7 +283,7 @@ class Engine(threading.Thread):
     def target(self, mode, dt):
         if mode == "sound":
             self.ears.want()
-            return audio.colors(self.ears, self.s["sensitivity"], self.s["flash"])
+            return audio.colors(self.ears, self.s["sensitivity"], self.s["flash"], self.s["beat_lead"])
         if mode == "screen":
             self.eyes.want()
             return self.eyes.out
@@ -253,6 +306,11 @@ class Engine(threading.Thread):
             return self.monitor.colors()
         if mode == "focus":
             return self.focus.colors()
+        if mode == "webcam":
+            return self.camera.colors() if self.camera.live else np.array(self.s["colors"]) / 255 * 0.35
+        if mode == "custom":
+            a = self.trying if time.monotonic() < self.trying_until else self.s["customs"].get(self.s["custom"])
+            return looks.play(a, self.phase) if a else np.array(self.s["colors"]) / 255
         if mode == "cpu":
             return effects.load_colors(self.sensor.cpu)
         return effects.EFFECTS[mode](self.phase, np.array(self.s["colors"]) / 255, self.s["direction"])
@@ -263,6 +321,8 @@ class Engine(threading.Thread):
         self.phase += dt * s["speed"]
         self.focus.update()
         self.active = "focus" if self.focus.phase else self.choose() if s["mode"] == "autopilot" else s["mode"]
+        if time.monotonic() < self.trying_until:
+            self.active = "custom"
         self.ears.quick = self.active == "game"
         c = np.clip(self.target(self.active, dt), 0, 1)
         tau = GLIDE.get(self.active, 0.06) * s["smoothing"]
@@ -279,6 +339,8 @@ class Engine(threading.Thread):
         self.dim += (goal - self.dim) * min(1, dt * 4)
         if abs(goal - self.dim) < 0.004:
             self.dim = goal
+        if self.dim > 0.5:
+            self.stats.add(self.active, dt)
         out = out * s["brightness"] * self.dim * 255
         now = time.monotonic()
         warning = self.monitor.alerts.overlay(now) if s["on"] else None
@@ -295,7 +357,7 @@ class Engine(threading.Thread):
         self.kb.write((out * s["gains"]).round().astype(int).tolist())
 
     def run(self):
-        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor, self.updater):
+        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor, self.updater, self.camera):
             t.start()
         last = time.perf_counter()
         while self.running:
@@ -317,6 +379,8 @@ class Engine(threading.Thread):
         self.running = False
         if self.is_alive():
             self.join(2)
+        self.camera.on = False
+        self.stats.save()
         self.save()
         self.kb.close()
 
@@ -325,12 +389,14 @@ class Engine(threading.Thread):
         return {"settings": self.s, "device": self.kb.status, "active": self.active, "why": self.why,
                 "error": self.error, "hotkeys": self.hotkeys.info(), "context": self.sensor.snapshot(),
                 "update": self.updater.info(), "tray_error": self.tray_error,
+                "camera": self.camera.info(),
                 "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
                 "alert": self.monitor.alerts.now_showing if time.monotonic() < self.monitor.alerts.until else None,
                 "game": {"exe": self.sensor.exe, "danger": round(self.eyes.danger.level, 2),
                          "blast": round(self.reactions.flash, 2), "error": self.eyes.error or self.ears.error},
                 "sound": {"mood": self.ears.mood, "top": self.ears.top, "ms": round(self.ears.ms, 1),
-                          "error": self.ears.error},
+                          "bpm": round(self.ears.tempo.bpm), "sure": round(self.ears.tempo.sure, 2),
+                          "feel": self.ears.song.word(), "key": self.ears.song.name, "error": self.ears.error},
                 "screen": {"detail": self.eyes.detail, "ms": round(self.eyes.ms, 1), "error": self.eyes.error},
                 "habits": {"count": len(h.examples), "loss": h.hist, "fit": h.fit, "busy": h.busy},
                 "typing": {"rate": round(r.rate, 1), "normal": round(r.mean, 1),
