@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aurora LOQ</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23131416'/%3E%3Cg stroke-width='17' stroke-linecap='round'%3E%3Cpath d='M28 62v38' stroke='%2300a2ff'/%3E%3Cpath d='M52 30v70' stroke='%2300e0a8'/%3E%3Cpath d='M76 44v56' stroke='%237a5cff'/%3E%3Cpath d='M100 72v28' stroke='%23ff3d9a'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <svg id="logo" viewBox="14 20 100 90" aria-hidden="true" stroke-width="17" stroke-linecap="round"><path d="M28 62v38" stroke="#00a2ff"/><path d="M52 30v70" stroke="#00e0a8"/><path d="M76 44v56" stroke="#7a5cff"/><path d="M100 72v28" stroke="#ff3d9a"/></svg>
+  <h1>Aurora LOQ</h1>
+  <p id="device" role="status"></p>
+  <button id="allow" hidden>Use this keyboard</button>
+  <span class="gap"></span>
+  <button id="quit" class="quiet">Quit</button>
+  <button id="power" class="switch" role="switch" aria-checked="true" aria-label="Keyboard lights" title="Lights on or off (Space)"><i></i></button>
+</header>
+
+<main>
+  <section id="stage" aria-label="Live keyboard">
+    <div id="board"></div>
+  </section>
+
+  <nav aria-label="Lighting modes">
+    <div id="ai" class="deck"></div>
+    <div id="fx" class="deck small"></div>
+  </nav>
+
+  <section id="colour">
+    <h2>Colour</h2>
+    <div id="zones" class="seg" role="group" aria-label="Zone to edit"></div>
+    <div class="mix">
+      <div id="wheel"><i></i></div>
+      <div class="mixside">
+        <label class="well"><input id="exact" type="color"><span>Exact colour</span></label>
+        <button id="same">Copy to all zones</button>
+        <button id="shuffle">Surprise me</button>
+      </div>
+    </div>
+    <h3>Scenes</h3>
+    <div id="scenes"></div>
+  </section>
+
+  <section id="tune">
+    <h2>Controls</h2>
+    <div id="dials"></div>
+    <div id="dir" class="seg" role="group" aria-label="Effect direction"></div>
+    <details>
+      <summary>White balance</summary>
+      <p>If white looks blue or green on the real keys, lower that colour.</p>
+      <div id="gains" class="dials"></div>
+    </details>
+  </section>
+
+  <div id="side">
+    <section id="live">
+      <h2 id="liveTitle"></h2>
+      <p id="liveText"></p>
+      <div id="liveBody"></div>
+    </section>
+    <section>
+      <h2>Teach it your taste</h2>
+      <p id="habitText"></p>
+      <div class="row">
+        <button id="teach" class="main">I like this now</button>
+        <button id="undo" class="quiet">Undo last</button>
+      </div>
+    </section>
+    <section>
+      <h2>Profiles</h2>
+      <form id="save"><input id="pname" maxlength="40" placeholder="Name this setup" aria-label="Profile name" required><button>Save</button></form>
+      <ul id="profiles"></ul>
+    </section>
+  </div>
+    <section id="shortcuts">
+      <div class="head"><h2>Shortcuts</h2><button id="hot" class="switch" role="switch" aria-checked="true" aria-label="Shortcuts in all apps"><i></i></button></div>
+      <p id="hotText"></p>
+      <dl id="keys"></dl>
+    </section>
+</main>
+<div id="toast" role="alert"></div>
+<script src="app.js"></script>
+</body>
+</html>

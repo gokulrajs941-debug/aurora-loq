@@ -1,0 +1,6 @@
+numpy
+onnxruntime
+hidapi
+mss
+psutil
+PyAudioWPatch; sys_platform == "win32"
