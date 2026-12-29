@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#131416">
+<title>Aurora LOQ remote</title>
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+<header><h1>Aurora LOQ</h1><button id="power" role="switch" aria-label="Keyboard lights"><i></i></button></header>
+<div id="keys"><i></i><i></i><i></i><i></i></div>
+<p id="status" role="status">Connecting…</p>
+<label class="bar">Brightness<input id="bright" type="range" min="0.05" max="1" step="0.05"></label>
+<form id="ask"><input id="text" maxlength="200" placeholder="Rainy night in Tokyo" aria-label="Describe a look"><button>Go</button></form>
+<h2>Colour</h2>
+<div id="colours"></div>
+<h2>Modes</h2>
+<div id="modes" class="grid"></div>
+<h2 id="mineTitle">My looks</h2>
+<div id="mine" class="grid"></div>
+<script src="phone.js"></script>
+</body>
+</html>

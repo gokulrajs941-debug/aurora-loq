@@ -147,6 +147,11 @@ class Alerts:
         if self.now_showing == "heat":              # a slow glow from the middle outwards
             a = 0.5 - 0.5 * np.cos((t - np.abs(X - 0.5) * 0.5) * math.tau)
             return np.tile(colors["heat"], (4, 1)), a
+        if self.now_showing == "download":          # fills from the left, then fades
+            return np.tile(colors["load"][0], (4, 1)), np.clip(t * 4 - np.arange(4), 0, 1) * min(1, max(0, (4 - t) / 1.5))
+        if self.now_showing == "event":             # the outer and inner zones take turns
+            a = 0.5 - 0.5 * math.cos(t * math.tau / 1.6)
+            return np.tile([.65, .1, 1], (4, 1)), np.array([a, 1 - a, 1 - a, a])
         if self.now_showing == "tired":             # slow breathing, like a yawn
             return np.tile([1, .4, .05], (4, 1)), np.full(4, 0.5 - 0.5 * math.cos(t * math.tau / 4))
         a = np.full(4, 1.0 if t % 1.25 < 0.18 or 0.32 < t % 1.25 < 0.5 else 0.0)      # two short blinks
@@ -158,7 +163,7 @@ class Monitor(threading.Thread):
         super().__init__(daemon=True)
         self.settings, self.focused, self.wanted = settings, focused, 0.0
         self.now, self.alerts, self.gpu, self.thermal = {}, Alerts(), None, None
-        self.gpu_retry, self.moving = 0.0, Moving()
+        self.gpu_retry, self.moving, self.also = 0.0, Moving(), lambda now: None
 
     def read(self):
         b = psutil.sensors_battery()
@@ -195,6 +200,10 @@ class Monitor(threading.Thread):
         except Exception:
             self.thermal = None
         while True:
+            try:
+                self.also(time.monotonic())
+            except Exception as e:
+                print("Watching failed:", type(e).__name__)
             busy = time.monotonic() - self.wanted < 3
             if busy or any(self.settings[k] for k in ("alert_heat", "alert_battery", "alert_notify")):
                 try:

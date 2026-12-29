@@ -8,3 +8,7 @@ nvidia-ml-py; sys_platform == "win32"
 pystray; sys_platform == "win32"
 Pillow; sys_platform == "win32"
 opencv-python-headless; sys_platform == "win32"
+segno
+icalendar
+recurring-ical-events
+tzdata; sys_platform == "win32"

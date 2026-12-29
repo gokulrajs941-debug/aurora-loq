@@ -119,6 +119,14 @@ def make(engine, port=0):
                         engine.arcade.start(d["game"])
                     else:
                         engine.arcade.stop()
+                elif path == "/api/count":
+                    engine.count(d.get("seconds", 0), d.get("label", ""))
+                elif path == "/api/calendar":
+                    engine.calendar.set(d.get("url", ""))
+                elif path == "/api/remote":
+                    engine.remote.fresh = True                     # a new code; old phones stop working
+                elif path == "/api/plugin":
+                    return self.reply(200, {"result": engine.plugin(d), **engine.info()})
                 elif path == "/api/coach":
                     engine.coach.forget()
                 elif path == "/api/town":

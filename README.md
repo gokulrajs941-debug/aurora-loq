@@ -120,7 +120,29 @@ Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is runnin
 | 6 to 0 | Game, System, Webcam, Sky, App colours | F | Focus timer on or off |
 | V | Hold and speak | O | Open the window |
 
+## Countdown, downloads and calendar
+
+A countdown fills the keys from left to right and then celebrates. "Set a timer for 10 minutes" works too. When a
+browser download over 20 MB ends, the keys fill in green once. Browsers don't say how big a download will be, so there
+is no progress bar for them. For meetings and classes, paste your calendar's private iCal address on the My day page.
+
+## Phone remote
+
+Off until you turn it on in Settings. Scan the code with your phone while both are on the same Wi-Fi. The page is a
+separate small server that can only change lights. It asks for the random code in the address, but the connection is
+plain HTTP, so use it at home and not on public Wi-Fi. "Make a new code" locks out old phones.
+
+## Plugins
+
+An effect can be a small Python file. `plugins/comet.py` is an example with comments. Put files in
+`%LOCALAPPDATA%\AuroraLOQ\plugins` or add them on the Effect maker page. A plugin can do anything a program can, so none
+runs until you read it and turn it on, and it is off again if the file changes. To share one, send the file, or open a
+pull request that adds it to `plugins/`.
+
 ## Privacy
+
+The calendar address is kept in `calendar.json` on the laptop and used only to read the calendar. Calendar events stay
+in memory. For downloads the app looks at the sizes of unfinished files in the Downloads folder.
 
 Sound, screen pictures and key presses are handled in memory and thrown away. Key presses become a zone
 number at once. Habits are stored in `%LOCALAPPDATA%\AuroraLOQ` with the time, the type of app, processor load

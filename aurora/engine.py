@@ -8,17 +8,17 @@ from pathlib import Path
 
 import numpy as np
 
-from . import apps, audio, chat, coach, context, day, effects, focus, game, habits, hotkeys, keys, looks, play, screen, sight, sky, speech, stats, system, update, vision, words
+from . import apps, audio, chat, coach, context, day, effects, focus, game, habits, hotkeys, keys, looks, play, plugins, remote, screen, sight, sky, speech, stats, system, timer, update, vision, words
 from .device import Keyboard
 
 FPS = 30
 AI_MODES = ["autopilot", "sound", "screen", "habits", "typing", "game", "system", "webcam", "sky", "apps"]
-MODES = AI_MODES + list(effects.EFFECTS) + ["cpu", "custom"]
+MODES = AI_MODES + list(effects.EFFECTS) + ["cpu", "custom", "plugin"]
 OWN_COLORS = {"static", "breathe", "wave", "aurora", "scanner", "rain", "heartbeat"}
 # Seconds to glide to a new colour, before the user's smoothing setting.
 GLIDE = {"habits": 1.2, "screen": 0.18, "sound": 0.05, "typing": 0.04, "cpu": 0.4,
-         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "sky": 0.5, "apps": 0.35, "custom": 0.0, "play": 0.0}
-EXACT = {"static", "system", "focus", "custom", "play"}       # shown as they are, without Boost
+         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "sky": 0.5, "apps": 0.35, "custom": 0.0, "play": 0.0, "plugin": 0.0, "countdown": 0.1}
+EXACT = {"static", "system", "focus", "custom", "play", "plugin", "countdown"}       # shown as they are, without Boost
 MADE = {"sound", "screen", "game", "webcam", "sky", "apps"}       # colours nobody chose by hand
 
 DEFAULTS = {
@@ -29,11 +29,12 @@ DEFAULTS = {
     "alert_heat": True, "alert_battery": True, "alert_notify": True, "focus_minutes": 25, "break_minutes": 5,
     "games": {}, "beat_lead": 0.04, "custom": "", "customs": {},
     "place": {}, "schedule": [], "smart_sleep": True, "coach": False, "best": {}, "sight": "all", "apps": {},
+    "remote": False, "downloads": True, "remind_minutes": 10, "plugin": "", "plugin_ok": {},
     "profiles": {},
 }
 RANGE = {"brightness": (0, 1), "speed": (.1, 3), "saturation": (0, 1.6), "smoothing": (0, 4),
          "sensitivity": (.2, 3), "boost": (0, 1), "floor": (0, .6), "flash": (0, 1), "idle_minutes": (0, 60),
-         "beat_lead": (-.2, .3), "focus_minutes": (1, 120), "break_minutes": (1, 60)}
+         "beat_lead": (-.2, .3), "focus_minutes": (1, 120), "break_minutes": (1, 60), "remind_minutes": (1, 60)}
 PROFILE_KEYS = ["mode", "colors", "brightness", "speed", "saturation", "smoothing", "direction", "sensitivity",
                 "boost", "floor", "flash"]
 
@@ -59,7 +60,7 @@ def clean(changes):
     for k, v in changes.items():
         if k in RANGE:
             out[k] = _num(v, *RANGE[k])
-        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "smart_sleep", "coach", "alert_heat", "alert_battery", "alert_notify"):
+        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "smart_sleep", "coach", "remote", "downloads", "alert_heat", "alert_battery", "alert_notify"):
             out[k] = bool(v)
         elif k == "mode":
             if v not in MODES:
@@ -77,8 +78,10 @@ def clean(changes):
             out[k] = {str(n)[:80]: clean({"colors": c})["colors"] for n, c in list(v.items())[:200]}
         elif k == "schedule":
             out[k] = [entry(e) for e in v[:30]]
-        elif k == "custom":
-            out[k] = str(v)[:40]
+        elif k in ("custom", "plugin"):
+            out[k] = str(v)[:80]
+        elif k == "plugin_ok":
+            out[k] = {str(n)[:80]: str(c)[:64] for n, c in list(v.items())[:50]}
         elif k == "direction":
             out[k] = 1 if float(v) >= 0 else -1
         elif k == "colors":
@@ -141,6 +144,10 @@ class Engine(threading.Thread):
         self.sky, self.apps, self.sleeper, self.clock = sky.Sky(self.s), apps.Apps(self.s), day.Sleeper(self.folder), time.time()
         self.happened = ""
         self.arcade, self.coach, self.helper = play.Arcade(), coach.Coach(self.folder), chat.Helper(self)
+        self.downloads = timer.Downloads()
+        self.countdown, self.calendar = timer.Countdown(), timer.Calendar(self.folder)
+        self.plugins, self.remote = plugins.Plugins(self.folder, lambda: self.s["plugin_ok"]), remote.Remote(self)
+        self.monitor.also = self.watch
         self.stats, self.trying, self.trying_until = stats.Stats(self.folder), None, 0.0
         self._guess, self._guess_at = np.zeros((4, 3)), 0.0
 
@@ -247,10 +254,60 @@ class Engine(threading.Thread):
 
     def focus_timer(self, on):
         if on:
+            self.countdown.stop()
             self.focus.start(self.s["focus_minutes"], self.s["break_minutes"])
             self.set({"on": True})
         else:
             self.focus.stop()
+
+    def count(self, seconds=0, label=""):
+        """Start a countdown, or stop it with 0."""
+        if seconds:
+            self.focus.stop()
+            self.countdown.start(_num(seconds, 5, 86400), label)
+            self.set({"on": True})
+        else:
+            self.countdown.stop()
+
+    def watch(self, now):
+        """Runs beside the system monitor: the calendar and finished downloads."""
+        if self.s["downloads"] and self.downloads.look(now):
+            self.monitor.alerts.show("download", now, 4)
+        title = self.calendar.check(self.s["remind_minutes"])
+        if title:
+            self.happened = title
+            self.monitor.alerts.show("event", now, 10)
+
+    def plugin(self, d):
+        """Read, allow, forbid, play or add a plugin file. Returns its source for 'read'."""
+        do, ok = d.get("do"), dict(self.s["plugin_ok"])
+        if do == "folder":
+            return self.plugins.open_folder()
+        name = str(d.get("file", ""))
+        path = self.plugins.path(name)
+        if do == "add":
+            source = str(d["source"])
+            if path.exists():
+                raise ValueError("You already have a plugin with this file name.")
+            if len(source) > 60000:
+                raise ValueError("This file is too big for a plugin.")
+            path.write_bytes(source.encode())
+        elif do == "read":
+            source = path.read_bytes()
+            return {"source": source.decode("utf-8", "replace"), "sum": self.plugins.checksum(path)}
+        elif do == "allow":                 # only the exact text that was shown to you
+            if d.get("sum") != self.plugins.checksum(path):
+                raise ValueError("The file changed. Read it again first.")
+            ok[name] = d["sum"]
+            self.set({"plugin_ok": ok, "plugin": name, "mode": "plugin", "on": True})
+        elif do == "play" and name in ok:
+            self.set({"plugin": name, "mode": "plugin", "on": True})
+        elif do == "forbid":
+            ok.pop(name, None)
+            self.set({"plugin_ok": ok, **({"mode": "aurora"} if self.s["mode"] == "plugin" and self.s["plugin"] == name else {})})
+        else:
+            raise ValueError("unknown action")
+        self.plugins.forget(name)
 
     def lang(self):
         with self.language_lock:
@@ -390,6 +447,15 @@ class Engine(threading.Thread):
             return self.camera.colors() if self.camera.live else np.array(self.s["colors"]) / 255 * 0.35
         if mode == "play":
             return self.arcade.colors(time.monotonic())
+        if mode == "countdown":
+            return self.countdown.colors(np.array(self.s["colors"]) / 255, time.monotonic())
+        if mode == "plugin":
+            hour = time.localtime()
+            c = self.plugins.run(self.s["plugin"], self.phase, np.array(self.s["colors"]) / 255, {
+                "cpu": float(self.sensor.cpu), "beat": float(self.ears.tempo.pulse(time.monotonic(), self.s["beat_lead"])),
+                "bands": [float(x) for x in self.ears.bands], "hour": hour.tm_hour + hour.tm_min / 60})
+            self.ears.want()
+            return np.array(self.s["colors"]) / 255 if c is None else c
         if mode == "sky":
             return self.sky.colors(self.phase)
         if mode == "apps":
@@ -408,7 +474,7 @@ class Engine(threading.Thread):
         self.focus.update()
         if time.time() // 60 != self.clock // 60:
             self.follow_schedule()
-        self.active = "focus" if self.focus.phase else self.choose() if s["mode"] == "autopilot" else s["mode"]
+        self.active = "focus" if self.focus.phase else "countdown" if self.countdown.on else self.choose() if s["mode"] == "autopilot" else s["mode"]
         if time.monotonic() < self.trying_until:
             self.active = "custom"
         if self.arcade.game:
@@ -435,7 +501,7 @@ class Engine(threading.Thread):
         watching = self.active in ("screen", "game", "sound") and time.monotonic() - self.ears.last_audio < 3 or self.sensor.app in ("game", "media")
         light = self.sleeper.update(context.idle_seconds(), s["idle_minutes"] * 60, s["smart_sleep"], watching,
                                     time.monotonic() - c.seen if c.live else None, self.sensor.locked)
-        goal = 0.0 if not s["on"] else 1.0 if self.focus.phase or self.arcade.game else light
+        goal = 0.0 if not s["on"] else 1.0 if self.focus.phase or self.countdown.on or self.arcade.game else light
         self.dim += (goal - self.dim) * min(1, dt * 4)
         if abs(goal - self.dim) < 0.004:
             self.dim = goal
@@ -457,7 +523,7 @@ class Engine(threading.Thread):
         self.kb.write((out * s["gains"]).round().astype(int).tolist())
 
     def run(self):
-        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor, self.updater, self.camera):
+        for t in (self.ears, self.eyes, self.keys, self.hotkeys, self.monitor, self.updater, self.camera, self.remote):
             t.start()
         last = time.perf_counter()
         while self.running:
@@ -480,6 +546,7 @@ class Engine(threading.Thread):
         if self.is_alive():
             self.join(2)
         self.camera.on = False
+        self.remote.stop()
         self.stats.save()
         self.coach.save()
         self.save()
@@ -491,7 +558,8 @@ class Engine(threading.Thread):
                 "error": self.error, "hotkeys": self.hotkeys.info(), "context": self.sensor.snapshot(),
                 "update": self.updater.info(), "tray_error": self.tray_error,
                 "camera": self.camera.info(), "sky": self.sky.info(), "sleep": self.sleeper.info(), "app": self.sensor.exe, "play": self.arcade.info(), "coach": self.coach.info(),
-                "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
+                "countdown": self.countdown.info(), "downloads": self.downloads.info(), "calendar": self.calendar.info(), "remote": self.remote.info(),
+                "plugins": self.plugins.files(), "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
                 "alert": self.monitor.alerts.now_showing if time.monotonic() < self.monitor.alerts.until else None,
                 "game": {"exe": self.sensor.exe, "danger": round(self.eyes.danger.level, 2),
                          "blast": round(self.reactions.flash, 2), "error": self.eyes.error or self.ears.error},

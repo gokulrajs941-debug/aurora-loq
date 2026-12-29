@@ -113,6 +113,13 @@
         <label>Break <input id="rest" type="number" min="1" max="60"> min</label>
       </div>
     </section>
+    <section id="timer" data-page="day">
+      <h2>Countdown</h2>
+      <p id="countText" role="status"></p>
+      <form id="countForm" class="row"><label><input id="minutes" type="number" min="0.1" max="1440" step="any" value="10" required> min</label>
+        <button class="main">Start</button><button id="countStop" type="button" hidden>Stop</button></form>
+      <div id="counts" class="row"></div>
+    </section>
     <section id="alerts" data-page="day">
       <h2>Alerts</h2>
       <p>The keys flash for a moment, whichever mode is on.</p>
@@ -133,10 +140,27 @@
         <button class="main">Add</button>
       </form>
     </section>
+    <section id="calendar" data-page="day">
+      <h2>Calendar reminders</h2>
+      <p id="calText"></p>
+      <form id="calForm" class="row"><input id="calUrl" type="password" autocomplete="off" placeholder="Secret iCal address" aria-label="Secret iCal address"><button>Save</button></form>
+      <label id="before" class="slide">Glow <input id="remind" type="number" min="1" max="60"> min before</label>
+      <button id="calOff" class="quiet">Remove this calendar</button>
+      <details><summary>Where do I find the address?</summary>
+        <p>Google Calendar on a computer: Settings, your calendar's name, “Secret address in iCal format”.</p>
+        <p>Outlook on the web: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.</p>
+        <p>Anyone with this address can read your calendar, so don't share it. Aurora keeps it on this laptop only.</p></details>
+    </section>
     <section id="weather" data-page="day">
       <h2>Town for Sky mode</h2>
       <p id="skyText"></p>
       <form id="townForm" class="row"><input id="town" maxlength="60" placeholder="Your town" aria-label="Town"><button>Save</button></form>
+    </section>
+    <section id="phone" data-page="settings">
+      <div class="head"><h2>Phone remote</h2><button id="phoneOn" class="switch" role="switch" aria-checked="false" aria-label="Phone remote"><i></i></button></div>
+      <p id="phoneText"></p>
+      <div id="phoneBox" hidden><canvas id="qr" role="img" aria-label="Code to scan with your phone's camera"></canvas>
+        <input id="phoneUrl" readonly aria-label="Address for the phone"><button id="phoneNew" class="quiet">Make a new code</button></div>
     </section>
     <section id="sightBox" data-page="settings">
       <h2>Colour vision</h2>
@@ -167,6 +191,13 @@
       <h2>My effects</h2>
       <ul id="customs"></ul>
       <p id="noCustoms">Effects you save appear here.</p>
+    </section>
+    <section id="plugs" data-page="make" class="wide">
+      <h2>Plugins</h2>
+      <p>Effects written in Python. A plugin can do anything a program can, so use only files you wrote or trust. New and changed files stay off until you read them and turn them on.</p>
+      <ul id="plugList"></ul>
+      <div id="source" hidden><h3 id="sourceName"></h3><pre id="sourceText" tabindex="0"></pre><div class="row"><button id="trust" class="main">I trust it, turn it on</button><button id="noTrust">Close</button></div></div>
+      <div class="row"><label class="pick">Add a plugin file<input id="plugFile" type="file" accept=".py"></label><button id="plugFolder">Open the plugins folder</button></div>
     </section>
     <section id="sharing" data-page="make">
       <h2>Share a look</h2>

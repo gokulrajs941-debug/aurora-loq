@@ -202,7 +202,7 @@ $("focusGo").onclick = () => post("focus", {on: !info.focus.phase});
 $("work").onchange = () => set({focus_minutes: Math.min(120, Math.max(1, +$("work").value || 25))});
 $("rest").onchange = () => set({break_minutes: Math.min(60, Math.max(1, +$("rest").value || 5))});
 const alertButtons = {};
-for (const [k, name, text] of [["alert_heat", "Too hot", "A slow glow from the middle when the processor or graphics chip stays very hot"], ["alert_battery", "Low battery", "Two quick blinks at 20, 10 and 5 percent"], ["alert_notify", "New notification", "A light runs across the keys. Off during focus time"]]) {
+for (const [k, name, text] of [["alert_heat", "Too hot", "A slow glow from the middle when the processor or graphics chip stays very hot"], ["alert_battery", "Low battery", "Two quick blinks at 20, 10 and 5 percent"], ["downloads", "Download finished", "The keys fill up in green when a big browser download ends"], ["alert_notify", "New notification", "A light runs across the keys. Off during focus time"]]) {
   const b = alertButtons[k] = el("button", {className: "switch", role: "switch", ariaLabel: name, onclick: () => set({[k]: !S[k]})}, el("i"));
   $("alertList").append(el("div", {className: "opt"}, el("div", {}, name, el("span", {textContent: text})), b));
 }
@@ -226,6 +226,8 @@ const camButton = el("button", {className: "main", onclick: () => post("camera",
 const appSave = el("button", {textContent: "Use my zone colours for this app", onclick: async () => { if (await post("app", {action: "save"})) toast("Saved for that app."); }}), appList = el("ul");
 const WEATHER = {clear: "clear", cloudy: "cloudy", rain: "rain", storm: "a thunderstorm", snow: "snow", fog: "fog"};
 const LIVE = {
+  countdown() { const c = info.countdown; return ["Countdown", c.left ? `${Math.ceil(c.left / 60)} min left. The keys fill from left to right.` : "Time is up!", [bar("Time", c.length ? 1 - c.left / c.length : 0, `${Math.floor(c.left / 60)}:${String(c.left % 60).padStart(2, "0")}`)]]; },
+  plugin() { const p = info.plugins.find(x => x.file === S.plugin); return ["Plugin", p && p.error ? `${S.plugin} stopped: ${p.error}` : `Playing ${S.plugin}. You find plugins on the Effect maker page.`, [], p && p.error]; },
   sky() {
     const s = info.sky, up = s.sun > 0 ? `The sun is ${s.sun}° above the horizon` : `The sun is ${-s.sun}° below the horizon`;
     return [s.place || "Sky", s.error || (s.place ? `${up}. The weather is ${WEATHER[s.weather]}${s.temp == null ? "" : `, ${Math.round(s.temp)}°C`}. Weather data by Open-Meteo.com.` : "It uses the clock only. Choose your town on the My day page to follow the real sun and weather."), [], s.error];
@@ -303,7 +305,7 @@ function render() {
   dirs.forEach(([d, b]) => b.setAttribute("aria-pressed", d === S.direction));
   knobs.forEach(f => f());
 
-  const active = info.active === "focus" || S.mode === "autopilot" ? info.active : S.mode;
+  const active = ["focus", "countdown"].includes(info.active) || S.mode === "autopilot" ? info.active : S.mode;
   const [title, text, body, bad] = LIVE[active] ? LIVE[active]() : [FX[active] || "", OWN.includes(active) ? "This effect uses your four zone colours. Click a key to pick its zone, then choose a colour." : "This effect makes its own colours.", []];
   $("liveTitle").textContent = title;
   $("liveText").textContent = (S.mode === "autopilot" && AI[active] && info.why ? `Autopilot chose ${AI[active][0]} because ${info.why}. ` : "") + text;

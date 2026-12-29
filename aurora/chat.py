@@ -147,6 +147,9 @@ class Helper:
             back, self.before = self.before, None
             e.set(back)
             return "Done, it's back to how it was."
+        if re.match(r"(when|what)\b.*\b(meeting|event|class|appointment|calendar)", t):
+            q = e.calendar.info()
+            return "Paste your calendar's address on the My day page first." if not q["set"] else f"{q['next']['title']} at {q['next']['at']}." if q["next"] else "Nothing in the next day."
         if re.match(r"(what|which|why|how|is|are)\b", t):
             return self.answer(t)
         m = re.match(r"(save|remember|store) (this|it|that)( look)?( as)? (.+)", t)
@@ -160,6 +163,9 @@ class Helper:
                     self.remember()
                     e.profile("apply", n)
                     return f"Using “{n}”."
+        if e.countdown.on and re.search(r"\b(stop|cancel|end)\b.*\b(timer|count ?down)", t):
+            e.count()
+            return "The countdown is off."
         m = re.search(r"(\d{1,3}) ?-?min(ute)?s? (of )?(focus|study|work)|(focus|study|work) (session |timer )?(for )?(\d{1,3}) ?min", t)
         if m:
             e.set({"focus_minutes": int(m[1] or m[8])})
@@ -168,6 +174,10 @@ class Helper:
         if words.command(t) in ("focus:start", "focus:stop"):
             e.focus_timer(words.command(t) == "focus:start")
             return "Focus started." if e.focus.phase else "The focus timer is off."
+        m = re.search(r"\b(?:timer|count ?down|remind me|wake me)\b.*?(\d{1,4}) ?-?(sec|min|hour|hr)", t) or re.search(r"(\d{1,4}) ?-?(sec|min|hour|hr)\w* (?:timer|count ?down)", t)
+        if m:
+            e.count(int(m[1]) * {"sec": 1, "min": 60}.get(m[2], 3600))
+            return f"The keys fill up over {m[1]} {dict(sec='second', min='minute').get(m[2], 'hour')}{'' if m[1] == '1' else 's'}, then celebrate."
         m = re.search(r"\b(turn |switch )?(on|off|stop|disable|enable)\b.*\b(notification|battery|heat|hot)\w*", t)
         if m:
             key = {"notification": "alert_notify", "battery": "alert_battery"}.get(m[3], "alert_heat")

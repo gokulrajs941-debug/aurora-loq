@@ -92,7 +92,7 @@ $("openFile").onchange = async () => { const f = $("openFile").files[0]; if (f &
 
 // Stats ----------------------------------------------------------------------
 const spell = m => m < 1 ? "under 1 min" : m < 90 ? Math.round(m) + " min" : (m / 60).toFixed(m < 600 ? 1 : 0) + " h";
-const nameOf = m => (AI[m] || [FX[m]])[0] || {focus: "Focus", custom: "My effects", play: "Games"}[m] || m;
+const nameOf = m => (AI[m] || [FX[m]])[0] || {focus: "Focus", countdown: "Countdown", plugin: "Plugins", custom: "My effects", play: "Games"}[m] || m;
 const columns = (values, tips) => {
   const top = Math.max(...values, 1e-6), box = el("div", {className: "cols"});
   values.forEach((v, i) => { const bar = el("i"), c = el("div", {tabIndex: 0, ariaLabel: tips[i]}, bar); c.dataset.tip = tips[i]; bar.style.setProperty("--v", v / top * 86 + "%"); box.append(c); });
@@ -125,6 +125,7 @@ for (const [k, t] of [["Wave", "Next effect"], ["Thumb up", "Brighter"], ["Thumb
 $("lead").oninput = () => set({beat_lead: +$("lead").value});
 
 window.renderPages = () => {
+  renderExtras();
   renderPlay();
   renderCoach();
   renderDay();
@@ -292,6 +293,53 @@ function renderDay() {
   $("sleepText").textContent = !S.smart_sleep ? `Off. The keys go dark after ${S.idle_minutes} minutes without a key or mouse.` : !S.idle_minutes ? "“Sleep after” is set to 0, so the keys stay on unless Windows is locked."
     : `Dims after ${z.patience} seconds without a key or mouse, goes dark after ${S.idle_minutes} minutes, and stays on while you watch or play. ${z.learned < 10 ? "It is still learning how long your pauses are." : `That time comes from your last ${z.learned} pauses.`} With the webcam on, it also notices when you leave.`;
   sightButtons.forEach(([k, b]) => b.setAttribute("aria-pressed", S.sight === k));
+}
+
+// Countdown, calendar, phone and plugins -------------------------------------
+const count = m => post("count", {seconds: m * 60});
+$("countForm").onsubmit = e => { e.preventDefault(); count(+$("minutes").value); };
+$("countStop").onclick = () => post("count");
+for (const m of [1, 5, 15, 30, 60]) $("counts").append(el("button", {textContent: m + " min", onclick: () => count(m)}));
+$("calForm").onsubmit = async e => { e.preventDefault(); if ($("calUrl").value && await post("calendar", {url: $("calUrl").value})) { $("calUrl").value = ""; toast("Saved. Reading your calendar now."); } };
+$("calOff").onclick = () => post("calendar", {url: ""});
+$("remind").onchange = () => set({remind_minutes: +$("remind").value || 10});
+$("phoneOn").onclick = () => set({remote: !S.remote});
+$("phoneNew").onclick = async () => { if (await post("remote")) toast("The old code stops working in a moment."); };
+$("phoneUrl").onclick = () => $("phoneUrl").select();
+let reading = null;
+const plug = (d, file) => post("plugin", {do: d, file, ...(d === "allow" ? {sum: reading.sum} : {})});
+async function readPlugin(file) {
+  const d = await plug("read", file);
+  if (!d) return;
+  reading = {file, sum: d.result.sum}; $("sourceName").textContent = file; $("sourceText").textContent = d.result.source; $("source").hidden = false; $("trust").focus();
+}
+$("trust").onclick = async () => { if (await plug("allow", reading.file)) { $("source").hidden = true; toast("It's on your keys now."); } };
+$("noTrust").onclick = () => { $("source").hidden = true; };
+$("plugFolder").onclick = () => plug("folder");
+$("plugFile").onchange = async () => { const f = $("plugFile").files[0]; if (f && await post("plugin", {do: "add", file: f.name, source: await f.text()})) readPlugin(f.name); $("plugFile").value = ""; };
+function renderExtras() {
+  const c = info.countdown, k = info.calendar, r = info.remote, two = n => String(n).padStart(2, "0");
+  $("countText").textContent = !c.on ? "The keys fill from left to right, then celebrate when time is up." : c.left ? `${Math.floor(c.left / 60)}:${two(c.left % 60)} left` : "Time is up!";
+  $("countStop").hidden = !c.on;
+  $("calText").textContent = k.error || (!k.set ? "The keys glow purple before a meeting or class. Paste your calendar's private address once." : k.next ? `Next: ${k.next.title} at ${k.next.at}.` : "Connected. Nothing in the next day.");
+  $("calText").className = k.error ? "err" : ""; $("calForm").hidden = k.set; $("calOff").hidden = $("before").hidden = !k.set;
+  if (document.activeElement !== $("remind")) $("remind").value = S.remind_minutes;
+  $("phoneOn").setAttribute("aria-checked", S.remote);
+  $("phoneText").textContent = !S.remote ? "Off. Turn it on to change the lights from a phone on the same Wi-Fi. Use it at home, not on public Wi-Fi." : r.error || (r.on ? "Scan this with your phone's camera. If Windows asks, allow private networks. The phone can only change lights." : "Starting…");
+  $("phoneText").className = S.remote && r.error ? "err" : ""; $("phoneBox").hidden = !r.on;
+  if (r.url !== renderExtras.url) {
+    renderExtras.url = $("phoneUrl").value = r.url;
+    const q = $("qr"), g = q.getContext("2d"), n = r.rows.length; q.width = q.height = (n + 8) * 6;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, q.width, q.height); g.fillStyle = "#000";
+    r.rows.forEach((row, y) => [...row].forEach((v, x) => { if (v === "1") g.fillRect((x + 4) * 6, (y + 4) * 6, 6, 6); }));
+  }
+  const key = JSON.stringify([info.plugins, S.plugin, S.mode === "plugin"]);
+  if (key !== renderExtras.key) {
+    renderExtras.key = key;
+    $("plugList").replaceChildren(...info.plugins.map(p => el("li", {}, el("div", {className: "entry"}, p.file, el("span", {className: p.error ? "err" : "", textContent: p.error || (p.changed ? "The file changed, so it is off" : p.on ? S.mode === "plugin" && S.plugin === p.file ? "Playing" : "On" : "Off")})),
+      ...(p.on ? [el("button", {textContent: "Play", ariaLabel: "Play " + p.file, onclick: () => plug("play", p.file)}), el("button", {className: "quiet", textContent: "Turn off", ariaLabel: "Turn off " + p.file, onclick: () => plug("forbid", p.file)})]
+        : [el("button", {textContent: "Read and turn on", ariaLabel: "Read and turn on " + p.file, onclick: () => readPlugin(p.file)})]))));
+  }
 }
 drawGrid();
 if (info) renderPages();

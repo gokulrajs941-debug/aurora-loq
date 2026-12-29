@@ -34,6 +34,23 @@ Start-Sleep 6
 $sky = (Ask "/api/set").sky
 "sky: $($sky.weather), $($sky.temp) degrees, sun $($sky.sun) $($sky.error)"
 if ($sky.error -or $null -eq $sky.temp) { throw "The weather doesn't work" }
+Ask "/api/calendar" (@{ url = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/installer/smoke.ics" } | ConvertTo-Json) | Out-Null
+WaitFor "calendar" { $script:cal = (Ask "/api/set").calendar; $cal.next -or $cal.error }
+"calendar: $($cal.next.title) at $($cal.next.at) $($cal.error)"
+if ($cal.error) { throw "The calendar doesn't work" }
+$plugin = (Ask "/api/plugin" '{"do":"read","file":"comet.py"}').result
+Ask "/api/plugin" (@{ do = "allow"; file = "comet.py"; sum = $plugin.sum } | ConvertTo-Json) | Out-Null
+Start-Sleep 2
+$now = Ask "/api/set"
+"plugin: $($now.active) '$($now.plugins[0].error)'"
+if ($now.active -ne "plugin" -or -not $now.plugins[0].on -or $now.plugins[0].error) { throw "Plugins don't work" }
+Ask "/api/set" '{"remote":true}' | Out-Null
+WaitFor "phone remote" { $script:phone = (Ask "/api/set").remote; $phone.on -or $phone.error }
+"phone remote: on $($phone.on), code $($phone.rows.Count) squares wide $($phone.error)"
+if (-not $phone.on) { throw "The phone remote doesn't work" }
+$base, $code = $phone.url -split "/#"
+if ((Invoke-RestMethod "$base/api" -Method Post -Headers @{ "X-Key" = $code } -Body "{}" -TimeoutSec 20).mode -ne "plugin") { throw "The phone page doesn't answer" }
+Ask "/api/set" '{"remote":false}' | Out-Null
 Ask "/api/set" '{"mode":"rain"}' | Out-Null
 Ask "/api/camera" '{"on":true}' | Out-Null
 Start-Sleep 12

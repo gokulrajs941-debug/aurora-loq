@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 import sys
 import tempfile
 import time
@@ -15,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run
-from aurora import apps, audio, beat, coach, context, day, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, play, screen, server, sight, sky, speech, stats, system, update, vision, words
+from aurora import apps, audio, beat, coach, context, day, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, play, plugins, remote, screen, server, sight, sky, speech, stats, system, timer, update, vision, words
 
 
 class FakeHid:
@@ -298,6 +299,61 @@ class App(unittest.TestCase):
         self.assertEqual(len(told), 1); self.assertGreater(told[0], 1030); self.assertEqual(c.info()["speed"], 22)
         c.save(); self.assertEqual(coach.Coach(self.tmp.name).days, c.days); c.forget(); self.assertFalse((Path(self.tmp.name) / "typing.json").exists())
         self.assertFalse(self.e.s["coach"])
+
+    def test_countdown(self):
+        self.e.focus_timer(True); self.e.obey("set a timer for 10 minutes", spoken=False); c = self.e.countdown
+        self.assertEqual((c.length, bool(self.e.focus.phase)), (600, False)); self.e.step(.03); self.assertEqual(self.e.active, "countdown")
+        c.start(100, now=0); z = np.ones((4, 3)); half = c.colors(z, 50)
+        self.assertGreater(half[:2].min(), .9); self.assertLess(half[2:].max(), .1)
+        c.colors(z, 101); self.assertTrue(c.on); c.colors(z, 109); self.assertFalse(c.on)
+        self.e.obey("5 minute timer", spoken=False); self.e.obey("stop the timer", spoken=False); self.assertFalse(c.on)
+        with self.assertRaises(ValueError): self.e.count(float("nan"))
+
+    def test_downloads(self):
+        folder = Path(self.tmp.name) / "dl"; folder.mkdir(); f = folder / "film.crdownload"; d = timer.Downloads(folder)
+        f.write_bytes(b"x"); self.assertIsNone(d.look(1)); os.truncate(f, 30_000_000); self.assertIsNone(d.look(2)); self.assertGreater(d.info()["speed"], 5)
+        f.unlink(); self.assertEqual(d.look(3), "finished"); self.assertIsNone(d.look(4))
+
+    def test_calendar(self):
+        text = (Path(__file__).parent.parent / "installer/smoke.ics").read_text()
+        now = 1782864000                                                    # 2026-07-01 00:00 UTC, 05:30 in India
+        self.assertEqual(timer.upcoming(text, now)[0], (now + 3600, "Hourly test"))
+        c = timer.Calendar(self.tmp.name); c.events = [(now + 900, "Maths")]
+        self.assertIsNone(c.check(10, now)); self.assertEqual(c.check(10, now + 400), "Maths"); self.assertIsNone(c.check(10, now + 401))
+        with self.assertRaises(ValueError): c.set("http://example.com/a.ics")
+        c.set("webcal://example.com/secret.ics"); self.assertNotIn("secret", json.dumps(c.info())); self.assertTrue(timer.Calendar(self.tmp.name).url.startswith("https"))
+        c.set(""); self.assertFalse(c.file.exists())
+
+    def test_plugins(self):
+        e = self.e; f = e.plugins.folder / "comet.py"; self.assertTrue(f.exists())
+        with self.assertRaises(ValueError): e.plugin({"do": "allow", "file": "comet.py", "sum": "0"})
+        self.assertIsNone(e.plugins.run("comet.py", 1, np.ones((4, 3)), {}))        # never runs before it is allowed
+        e.plugin({"do": "allow", "file": "comet.py", "sum": e.plugin({"do": "read", "file": "comet.py"})["sum"]})
+        e.step(.03); self.assertEqual((e.active, e.error), ("plugin", "")); self.assertEqual(e.plugins.run("comet.py", 1, np.ones((4, 3)), {}).shape, (4, 3))
+        f.write_text("raise SystemExit"); e.plugins.forget("comet.py"); self.assertIsNone(e.plugins.run("comet.py", 1, np.ones((4, 3)), {})); self.assertTrue(e.plugins.files()[0]["changed"])
+        e.plugin({"do": "allow", "file": "comet.py", "sum": e.plugin({"do": "read", "file": "comet.py"})["sum"]}); e.step(.03)
+        self.assertIn("SystemExit", e.plugins.files()[0]["error"])
+        for bad in ("../x.py", "x.txt", "a/b.py"):
+            with self.assertRaises(ValueError): e.plugin({"do": "add", "file": bad, "source": ""})
+
+    def test_phone_remote(self):
+        r = self.e.remote; r.fresh = False; ask = lambda d, key, host=None: self.phone(r, d, key, host)
+        with mock.patch.object(remote.Remote, "code", lambda s, fresh=False: "k" * 24):
+            r.open(remote.address())
+        if not r.server: self.skipTest(r.error)
+        try:
+            self.assertEqual(ask({}, "wrong")[0], 403); self.assertEqual(ask({}, "k" * 24, "evil.example")[0], 404)
+            self.assertEqual(ask({"do": "set", "mode": "wave", "on": True}, "k" * 24)[1]["mode"], "wave")
+            ask({"do": "set", "mode": "webcam"}, "k" * 24); ask({"do": "set", "allow_unlisted": True, "remote": True}, "k" * 24)
+            self.assertEqual((self.e.s["mode"], self.e.s["allow_unlisted"], self.e.s["remote"]), ("wave", False, False))
+            self.assertEqual(ask({"do": "quit"}, "k" * 24)[0], 400); self.assertGreater(len(r.info()["rows"]), 20)
+        finally: r.stop()
+
+    def phone(self, r, d, key, host):
+        import http.client
+        ip, port = r.server.server_address; c = http.client.HTTPConnection(ip, port, timeout=5)
+        c.request("POST", "/api", json.dumps(d), {"X-Key": key, **({"Host": host} if host else {})}); a = c.getresponse()
+        return a.status, json.loads(a.read())
 
     def test_second_start_finds_the_first(self):
         opened, file = [], Path(self.tmp.name) / "running.json"
