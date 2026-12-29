@@ -1,6 +1,6 @@
 "use strict";
 // The pages behind the tabs: effect maker, sharing, stats and webcam. app.js runs first and owns S, info and post.
-const PAGES = {lights: "Lights", make: "Effect maker", day: "My day", stats: "AI stats", settings: "Settings"};
+const PAGES = {lights: "Lights", helper: "Helper", make: "Effect maker", day: "My day", stats: "AI stats", play: "Play", settings: "Settings"};
 const pageButtons = {};
 function openPage(p) {
   for (const [n, b] of Object.entries(pageButtons)) { b.setAttribute("aria-selected", n === p); b.tabIndex = n === p ? 0 : -1; }
@@ -92,7 +92,7 @@ $("openFile").onchange = async () => { const f = $("openFile").files[0]; if (f &
 
 // Stats ----------------------------------------------------------------------
 const spell = m => m < 1 ? "under 1 min" : m < 90 ? Math.round(m) + " min" : (m / 60).toFixed(m < 600 ? 1 : 0) + " h";
-const nameOf = m => (AI[m] || [FX[m]])[0] || {focus: "Focus", custom: "My effects"}[m] || m;
+const nameOf = m => (AI[m] || [FX[m]])[0] || {focus: "Focus", custom: "My effects", play: "Games"}[m] || m;
 const columns = (values, tips) => {
   const top = Math.max(...values, 1e-6), box = el("div", {className: "cols"});
   values.forEach((v, i) => { const bar = el("i"), c = el("div", {tabIndex: 0, ariaLabel: tips[i]}, bar); c.dataset.tip = tips[i]; bar.style.setProperty("--v", v / top * 86 + "%"); box.append(c); });
@@ -125,6 +125,8 @@ for (const [k, t] of [["Wave", "Next effect"], ["Thumb up", "Brighter"], ["Thumb
 $("lead").oninput = () => set({beat_lead: +$("lead").value});
 
 window.renderPages = () => {
+  renderPlay();
+  renderCoach();
   renderDay();
   const c = info.camera;
   $("cam").setAttribute("aria-checked", c.on); $("camOn").hidden = !c.on;
@@ -143,6 +145,123 @@ window.renderPages = () => {
       el("button", {className: "quiet", textContent: "Delete", ariaLabel: "Delete " + n, onclick: () => post("custom", {do: "delete", name: n})}))));
   }
 };
+// Helper ---------------------------------------------------------------------
+const bubble = (who, text) => { const b = el("div", {className: "say " + who, textContent: text}); $("log").append(b); $("log").scrollTop = 1e9; return b; };
+bubble("app", "Tell me what you want in ordinary words. I understand the lights, your day, apps, games and timers, but I'm not a general chatbot.");
+async function tell(text) {
+  bubble("me", text);
+  const wait = bubble("app", "…"), d = await post("ask", {text}, true);
+  wait.textContent = d.said || d.error; $("log").scrollTop = 1e9; hold = 0;
+}
+$("talkForm").onsubmit = e => { e.preventDefault(); const t = $("line").value.trim(); if (t) { $("line").value = ""; tell(t); } };
+for (const t of ["Make it calmer at night", "When I open Spotify, make it green", "Rainy night in Tokyo", "Start a 45 minute focus", "Undo"]) $("ideas").append(el("button", {textContent: t, onclick: () => tell(t)}));
+
+// Picture --------------------------------------------------------------------
+async function usePicture(f) {
+  if (!f || !f.type.startsWith("image/")) return toast("That isn't a picture.");
+  try {
+    const im = await createImageBitmap(f), c = el("canvas", {width: 48, height: 48}), g = c.getContext("2d");
+    g.drawImage(im, 0, 0, 48, 48);
+    const p = g.getImageData(0, 0, 48, 48).data, pixels = [];
+    for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 128) pixels.push([p[i], p[i + 1], p[i + 2]]);
+    const d = await post("photo", {pixels});
+    if (d) toast(d.said);
+  } catch { toast("This picture can't be opened. Try a JPG or PNG."); }
+}
+$("photo").onchange = () => { usePicture($("photo").files[0]); $("photo").value = ""; };
+document.ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+document.ondragleave = () => $("drop").classList.remove("over");
+document.ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); usePicture(e.dataTransfer.files[0]); };
+
+// Games ----------------------------------------------------------------------
+const LEFT = "Escape Backquote Tab CapsLock ShiftLeft ControlLeft AltLeft MetaLeft F1 F2 F3 F4 Digit1 Digit2 Digit3 Digit4 KeyQ KeyW KeyA KeyS KeyZ KeyX".split(" "),
+  MIDDLE = "KeyE KeyR KeyT KeyY KeyD KeyF KeyG KeyH KeyC KeyV KeyB KeyN Digit5 Digit6 Digit7 Digit8 F5 F6 F7 F8 Space".split(" ");
+const zoneOf = code => LEFT.includes(code) ? 0 : MIDDLE.includes(code) ? 1 : /^(Numpad|Arrow|Home|End|Page|Insert|Delete|NumLock)/.test(code) ? 3 : 2;
+const pads = [0, 1, 2, 3].map(i => { const p = el("button", {textContent: ["Q", "F", "J", "Numpad"][i], ariaLabel: "Zone " + (i + 1), onpointerdown: () => hit(i)}); p.style.background = `rgb(var(--z${i}))`; $("pads").append(p); return p; });
+const hit = z => { if (info.play.game) post("play", {zone: z}); };
+const startGame = g => { document.activeElement.blur(); post("play", {game: g}); };
+$("goReaction").onclick = () => startGame("reaction"); $("goMemory").onclick = () => startGame("memory"); $("stopPlay").onclick = () => post("play", {});
+addEventListener("keydown", e => {
+  if (!info || !info.play.game || info.play.state === "over" || openPage.now !== "play" || e.ctrlKey || e.metaKey || /^(Alt|Meta|Control)/.test(e.key)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!e.repeat) hit(zoneOf(e.code));
+}, true);
+function renderPlay() {
+  const p = info.play, b = S.best;
+  $("playText").textContent = !p.game ? "Reaction: press any key in the zone that lights up, five times. Memory: repeat the order of the zones, one longer each round."
+    : p.state === "over" ? p.note + ". Play again?" : p.game === "reaction" ? (p.last ? `${p.last} ms. ` : "") + `Round ${Math.min(5, p.done + 1)} of 5. Wait for the light…` : p.state === "show" ? `Watch: ${p.length} ${p.length > 1 ? "lights" : "light"}…` : "Your turn.";
+  $("bests").textContent = (b.reaction ? `Best reaction: ${b.reaction} ms. ` : "") + (b.memory ? `Longest memory: ${b.memory}.` : "");
+  $("stopPlay").hidden = !p.game;
+}
+
+// Typing coach ---------------------------------------------------------------
+$("coachOn").onclick = () => set({coach: !S.coach});
+$("coachForget").onclick = () => { if ($("coachForget").sure) { $("coachForget").sure = false; post("coach"); } else $("coachForget").sure = true; $("coachForget").textContent = $("coachForget").sure ? "Press again to forget it" : "Forget my typing history"; };
+function renderCoach() {
+  const c = info.coach, key = JSON.stringify([c, S.coach]);
+  if (key === renderCoach.key) return;
+  renderCoach.key = key;
+  $("coachOn").setAttribute("aria-checked", S.coach);
+  $("coachText").textContent = !S.coach ? "Off. When it is on, it counts your key presses and corrections in every app. It never knows which letters you type."
+    : c.tired ? "You are slower than earlier and correct yourself more. A short break would help." : "On. The keys breathe orange when you get slower and correct yourself more than earlier in the same sitting.";
+  const days = Object.entries(c.days), tile = (v, t) => el("div", {}, el("b", {textContent: v}), el("span", {textContent: t}));
+  const today = days.at(-1);
+  $("coachTiles").replaceChildren(...(c.speed ? [tile(c.speed, "words a minute, last 10 typing minutes"), tile(Math.round(c.right * 100) + "%", "keys kept, not corrected")] : []), ...(today ? [tile(today[1].best, "best minute on " + today[0])] : []));
+  $("coachChart").replaceChildren(...(days.length > 1 ? [el("h3", {textContent: "Words a minute, day by day"}), columns(days.map(d => d[1].speed), days.map(([d, v]) => `${d}: ${v.speed} words a minute, ${Math.round(v.right * 100)}% kept`)),
+    el("div", {className: "ticks"}, el("span", {textContent: days[0][0]}), el("span", {textContent: days.at(-1)[0]}))] : []));
+  $("coachForget").hidden = !days.length;
+}
+
+// Full-screen visualiser -----------------------------------------------------
+const stage = $("stageShow"), pen = stage.getContext("2d");
+let style = "", soft = [0, 0, 0, 0], tint = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], punch = 0, dots = [];
+const css = (c, a) => `rgba(${c.map(Math.round).join()},${a})`;
+const SHOWS = {
+  Curtains(w, h, t) {
+    pen.globalCompositeOperation = "lighter";
+    for (let z = 0; z < 4; z++) for (let k = 0; k < 7; k++) {
+      const x = (z + (k + .5) / 7 + .12 * Math.sin(t * .4 + k * 1.7 + z)) * w / 4, high = h * (.25 + .7 * soft[z] * (.6 + .4 * Math.sin(t * .9 + k * 2.3 + z * 1.1)) + .12 * punch);
+      const g = pen.createLinearGradient(0, h, 0, h - high); g.addColorStop(0, css(tint[z], .5)); g.addColorStop(1, css(tint[z], 0));
+      pen.fillStyle = g; pen.beginPath(); const s = w / 26; pen.moveTo(x - s, h); pen.quadraticCurveTo(x + s * Math.sin(t + k), h - high * .5, x - s * .6, h - high); pen.lineTo(x + s * .6, h - high); pen.quadraticCurveTo(x + s * 1.6 * Math.sin(t + k), h - high * .5, x + s, h); pen.fill();
+    }
+  },
+  Rings(w, h, t) {
+    pen.globalCompositeOperation = "lighter";
+    const m = Math.min(w, h);
+    for (let z = 3; z >= 0; z--) {
+      pen.strokeStyle = css(tint[z], .85); pen.lineWidth = m * (.012 + .03 * soft[z]); pen.beginPath();
+      for (let a = 0; a <= 180; a++) { const q = a / 180 * 2 * Math.PI, r = m * (.11 + z * .09 + .05 * soft[z] * Math.sin(q * (5 + z * 2) + t * (z % 2 ? 1.4 : -1.4)) + .035 * punch); pen[a ? "lineTo" : "moveTo"](w / 2 + r * Math.cos(q), h / 2 + r * Math.sin(q)); }
+      pen.stroke();
+    }
+  },
+  Sparks(w, h, t, dt) {
+    pen.globalCompositeOperation = "lighter";
+    for (let z = 0; z < 4; z++) if (dots.length < 700 && Math.random() < soft[z] * .9 + (punch > .9 ? 1 : 0)) for (let k = 0; k < (punch > .9 ? 9 : 2); k++) dots.push({x: (z + Math.random()) * w / 4, y: h, vx: (Math.random() - .5) * w * .12, vy: -h * (.45 + Math.random() * .75 * (.5 + soft[z])), c: tint[z], life: 1});
+    dots = dots.filter(d => (d.life -= dt * .55) > 0);
+    for (const d of dots) { d.x += d.vx * dt; d.y += d.vy * dt; d.vy += h * .55 * dt; pen.fillStyle = css(d.c, d.life); pen.beginPath(); pen.arc(d.x, d.y, w / 420 * (1 + 2 * d.life), 0, 7); pen.fill(); }
+  }};
+function drawShow(now) {
+  if (!style) return;
+  const w = stage.width, h = stage.height, t = now / 1000, dt = Math.min(.05, t - (drawShow.t || t)); drawShow.t = t;
+  if (live) for (let i = 0; i < 4; i++) { soft[i] += (live.b[i] - soft[i]) * .22; tint[i] = tint[i].map((v, k) => v + (live.z[i][k] - v) * .15); }
+  if (live) punch = Math.max(punch * .9, live.p);
+  pen.globalCompositeOperation = "source-over"; pen.fillStyle = `rgba(4,5,8,${style === "Sparks" ? .3 : .45})`; pen.fillRect(0, 0, w, h);
+  SHOWS[style](w, h, t, dt);
+  requestAnimationFrame(drawShow);
+}
+async function startShow(name) {
+  if (S.mode !== "sound") set({mode: "sound", on: true});
+  stage.hidden = false; stage.width = innerWidth; stage.height = innerHeight;
+  const run = !style; style = name;
+  try { await stage.requestFullscreen(); stage.width = innerWidth; stage.height = innerHeight; } catch { /* it still fills the window */ }
+  if (run) requestAnimationFrame(drawShow);
+}
+const endShow = () => { style = ""; stage.hidden = true; dots = []; };
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) endShow(); });
+addEventListener("resize", () => { if (style) { stage.width = innerWidth; stage.height = innerHeight; } });
+stage.onclick = () => document.fullscreenElement ? document.exitFullscreen() : endShow();
+for (const n of Object.keys(SHOWS)) $("styles").append(el("button", {textContent: n, onclick: () => startShow(n)}));
+
 // My day ---------------------------------------------------------------------
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], chosen = new Set([0, 1, 2, 3, 4, 5, 6]);
 DAYS.forEach((d, i) => { const b = el("button", {type: "button", textContent: d, ariaPressed: "true", onclick: () => { chosen.has(i) ? chosen.delete(i) : chosen.add(i); b.setAttribute("aria-pressed", chosen.has(i)); }}); $("weekdays").append(b); });

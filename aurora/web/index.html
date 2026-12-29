@@ -51,6 +51,7 @@
     </div>
     <h3>Scenes</h3>
     <div id="scenes"></div>
+    <label class="pick photo" id="drop">Take colours from a picture<input id="photo" type="file" accept="image/*"></label>
   </section>
 
   <section id="tune" data-page="lights">
@@ -84,6 +85,24 @@
       <ul id="profiles"></ul>
     </section>
   </div>
+    <section id="helper" data-page="helper" class="wide">
+      <h2>Ask Aurora</h2>
+      <div id="log" role="log" aria-live="polite"></div>
+      <div id="ideas"></div>
+      <form id="talkForm" class="row"><input id="line" maxlength="200" autocomplete="off" placeholder="Make it calmer at night" aria-label="Message"><button class="main">Send</button></form>
+    </section>
+    <section id="arcade" data-page="play" class="two">
+      <h2>Keyboard games</h2>
+      <p id="playText"></p>
+      <div id="pads" aria-label="Zones"></div>
+      <div class="row"><button id="goReaction" class="main">Reaction</button><button id="goMemory" class="main">Memory</button><button id="stopPlay" class="quiet">Stop</button></div>
+      <p id="bests"></p>
+    </section>
+    <section id="show" data-page="play">
+      <h2>Music visualiser</h2>
+      <p>A full-screen light show that moves with your music and the keys. Press Esc to leave.</p>
+      <div class="row" id="styles"></div>
+    </section>
     <section id="focus" data-page="day">
       <h2>Focus timer</h2>
       <p id="focusText"></p>
@@ -169,6 +188,13 @@
       <p id="verdict"></p>
       <div id="guesses"></div>
     </section>
+    <section id="coach" data-page="stats" class="wide">
+      <div class="head"><h2>Typing coach</h2><button id="coachOn" class="switch" role="switch" aria-checked="false" aria-label="Typing coach"><i></i></button></div>
+      <p id="coachText"></p>
+      <div id="coachTiles"></div>
+      <div id="coachChart"></div>
+      <button id="coachForget" class="quiet">Forget my typing history</button>
+    </section>
     <section id="byMode" data-page="stats"><h2>Time in each mode</h2><div id="modeBars"></div></section>
     <section id="byHour" data-page="stats" class="two"><h2>When your lights are on</h2><div id="hourBars"></div>
       <details><summary>Show as a table</summary><table id="hourTable"></table></details>
@@ -196,6 +222,7 @@
       <button id="auto" class="switch" role="switch" aria-checked="true" aria-labelledby="autoText"><i></i></button>
     </footer>
 </main>
+<canvas id="stageShow" hidden></canvas>
 <div id="toast" role="alert"></div>
 <script src="app.js"></script>
 <script src="pages.js"></script>

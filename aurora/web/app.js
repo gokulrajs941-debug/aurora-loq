@@ -29,7 +29,7 @@ const SCENES = {
 const MOODS = {quiet: "Quiet", speech: "Someone talking", calm: "Calm music", warm: "Warm, happy music", energetic: "Energetic music",
   action: "Action sounds", nature: "Nature sounds"};
 
-let S = null, info = null, hold = 0;
+let live = null, S = null, info = null, hold = 0;
 
 function toast(text) {
   $("toast").textContent = text; $("toast").classList.add("show");
@@ -359,6 +359,7 @@ function render() {
 const source = new EventSource("/api/stream?k=" + encodeURIComponent(KEY));
 source.onmessage = e => {
   const d = JSON.parse(e.data);
+  live = d;
   if (d.bye) { source.close(); const updating = info && info.update && info.update.state === "installing"; $("device").textContent = updating ? "Installing the new version…" : "Stopped. You can close this window."; if (updating) window.close(); return; }
   d.z.forEach((c, i) => document.documentElement.style.setProperty("--z" + i, c.map(v => Math.max(v, 22)).join(",")));
   meters.forEach((m, i) => { m.firstChild.style.setProperty("--v", d.b[i] * 100 + "%"); });

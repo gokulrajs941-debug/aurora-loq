@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import run
-from aurora import apps, audio, beat, context, day, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, screen, server, sight, sky, speech, stats, system, update, vision, words
+from aurora import apps, audio, beat, coach, context, day, device, effects, engine, focus, game, habits, hotkeys, keys, looks, mood, play, screen, server, sight, sky, speech, stats, system, update, vision, words
 
 
 class FakeHid:
@@ -256,6 +256,48 @@ class App(unittest.TestCase):
 
     def test_webcam_is_off_at_the_start(self):
         self.assertFalse(self.e.camera.on); self.assertNotIn("camera", self.e.s)
+
+    def test_helper(self):
+        say = lambda t: self.e.obey(t, spoken=False)
+        self.assertIn("21:00", say("Make it calmer at night.")); x = self.e.s["schedule"][0]
+        self.assertEqual((x["at"], len(x["days"])), ("21:00", 7)); self.assertLess(self.e.s["profiles"][x["do"][8:]]["speed"], 1); self.assertEqual(self.e.s["speed"], 1)
+        say("turn off the lights at 11:30 pm on weekdays"); self.assertIn({"at": "23:30", "days": [0, 1, 2, 3, 4], "do": "off"}, self.e.s["schedule"])
+        say("every morning at 7 use sky mode"); self.assertIn({"at": "07:00", "days": list(range(7)), "do": "mode:sky"}, self.e.s["schedule"])
+        before = self.e.s["colors"]; say("make it a bit warmer"); self.assertNotEqual(self.e.s["colors"], before); say("undo"); self.assertEqual(self.e.s["colors"], before)
+        say("when I open Spotify, make it green"); self.assertGreater(self.e.s["apps"]["spotify"][0][1], 150)
+        say("make it red when I play valorant"); self.assertEqual(self.e.s["games"]["valorant-win64-shipping"]["colors"][0][0], 255)
+        say("start a 45 minute focus"); self.assertEqual((self.e.focus.phase, self.e.focus.length), ("work", 2700)); say("stop the focus timer")
+        say("save this as study"); say("fire"); say("use study"); self.assertEqual(self.e.s["mode"], "apps")
+        say("my eyes hurt"); self.assertLess(self.e.s["brightness"], 1); self.assertIn("mode is on", say("what mode is on?"))
+        engine.Engine(self.tmp.name)                                       # everything it saved can be read again
+
+    def test_photo(self):
+        self.e.photo([[200, 30, 20]] * 900 + [[20, 40, 200]] * 900); c = np.array(self.e.s["colors"])
+        self.assertTrue((c[:, 0] > 200).any() and (c[:, 2] > 200).any())
+        for bad in ([[1, 2, 3]], [[float("nan")] * 3] * 100):
+            with self.assertRaises(ValueError): self.e.photo(bad)
+
+    def test_games(self):
+        a = self.e.arcade; a.start("reaction", 0); a.press(0, 0.1); self.assertEqual((a.state, a.counts), ("over", False))
+        a.start("reaction", 0); now = 0
+        for _ in range(5): now = a.at + 0.01; a.colors(now); self.assertEqual(a.state, "go"); now += 0.25; a.press(a.zone, now)
+        self.assertEqual((a.state, a.counts, round(a.score, -1)), ("over", True, 250))
+        a.start("memory", 100); now = 100
+        for n in range(1, 4):
+            now = a.at + a.pace * n + 0.01; a.colors(now); self.assertEqual((a.state, len(a.order)), ("repeat", n))
+            for z in list(a.order): now += 0.2; a.press(z, now)
+        now = a.at + a.pace * 4 + 0.01; a.press((a.order[0] + 1) % 4, now); self.assertEqual((a.state, a.score), ("over", 3))
+        a.start("reaction", 0); a.colors(100); self.assertIsNone(a.game)                      # left alone
+
+    def test_typing_coach(self):
+        c = coach.Coach(self.tmp.name); told = []
+        for m in range(1000, 1040):
+            slow = m >= 1030
+            for i in range(120 if slow else 200): c.hit(i % (10 if slow else 25) == 0, m * 60 + i * .2)
+            if c.turn((m + 1) * 60): told.append(m)
+        self.assertEqual(len(told), 1); self.assertGreater(told[0], 1030); self.assertEqual(c.info()["speed"], 22)
+        c.save(); self.assertEqual(coach.Coach(self.tmp.name).days, c.days); c.forget(); self.assertFalse((Path(self.tmp.name) / "typing.json").exists())
+        self.assertFalse(self.e.s["coach"])
 
     def test_second_start_finds_the_first(self):
         opened, file = [], Path(self.tmp.name) / "running.json"

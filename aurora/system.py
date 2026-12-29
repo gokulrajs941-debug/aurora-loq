@@ -147,6 +147,8 @@ class Alerts:
         if self.now_showing == "heat":              # a slow glow from the middle outwards
             a = 0.5 - 0.5 * np.cos((t - np.abs(X - 0.5) * 0.5) * math.tau)
             return np.tile(colors["heat"], (4, 1)), a
+        if self.now_showing == "tired":             # slow breathing, like a yawn
+            return np.tile([1, .4, .05], (4, 1)), np.full(4, 0.5 - 0.5 * math.cos(t * math.tau / 4))
         a = np.full(4, 1.0 if t % 1.25 < 0.18 or 0.32 < t % 1.25 < 0.5 else 0.0)      # two short blinks
         return np.tile(colors["battery"], (4, 1)), a
 

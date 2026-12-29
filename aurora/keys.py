@@ -1,8 +1,9 @@
 """Typing mode: speed, rhythm and a ripple from the side of the keyboard you hit.
 
 Windows is asked which keys are down, and each press becomes a zone number
-(0..3) at once. Which key it was is never kept, logged or sent. This runs only
-while a typing mode is on.
+(0..3) at once. Which key it was is never kept, logged or sent. The typing coach
+also counts presses, and corrections with Backspace or Delete. This runs only while
+a typing mode or the coach is on.
 """
 import math
 import sys
@@ -66,7 +67,7 @@ class Rhythm:
 class KeyWatcher(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
-        self.rhythm, self.wanted, self.lock = Rhythm(), 0.0, threading.Lock()
+        self.rhythm, self.wanted, self.lock, self.coach = Rhythm(), 0.0, threading.Lock(), None
 
     def want(self):
         self.wanted = time.monotonic()
@@ -96,4 +97,6 @@ class KeyWatcher(threading.Thread):
                 with self.lock:
                     for c in new:
                         self.rhythm.hit(ZONE[c], time.monotonic())
+                        if self.coach:
+                            self.coach.hit(c in (0x08, 0x2E), time.time())
             time.sleep(1 / 100)

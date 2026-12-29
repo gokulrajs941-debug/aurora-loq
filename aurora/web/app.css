@@ -126,6 +126,20 @@ table{border-collapse:collapse;font-size:13px;margin:10px 0}td,th{text-align:lef
 select,input[type=time],#townForm input{background:#0f1012;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--text);color-scheme:dark;font:inherit}
 #townForm input{flex:1;min-width:0}
 .entry{flex:1;padding:7px 0}.entry b{font-variant-numeric:tabular-nums;margin-right:6px}.entry span{color:var(--dim);font-size:13px;margin-left:10px}
+.photo{display:block;text-align:center;margin-top:12px}
+.photo.over{border-color:var(--text);background:#383c42}
+#log{display:flex;flex-direction:column;gap:9px;max-height:380px;min-height:180px;overflow-y:auto;margin-bottom:14px}
+.say{max-width:min(620px,86%);padding:9px 14px;border-radius:12px;background:#25282c;align-self:flex-start}
+.say.me{align-self:flex-end;background:#d9d6cf;color:#131416}
+#ideas{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+#ideas button{font-size:13px;padding:6px 11px;color:var(--dim)}
+#talkForm input{flex:1;min-width:0;background:#0f1012;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+#pads{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:6px 0 16px}
+#pads button{height:110px;font-size:20px;text-shadow:0 1px 4px #000;touch-action:manipulation}
+#bests{margin:12px 0 0}
+#coachTiles{display:flex;flex-wrap:wrap;gap:12px 44px;margin-bottom:12px}
+#coachTiles b{display:block;font-size:30px;font-weight:600;line-height:1.15}#coachTiles span{color:var(--dim);font-size:13px}
+#stageShow{position:fixed;inset:0;width:100%;height:100%;background:#040508;z-index:5;cursor:none}
 footer{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--dim)}
 footer p{margin:0}
 footer .switch{transform:scale(.8)}

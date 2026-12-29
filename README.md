@@ -57,6 +57,21 @@ To speak instead, press "Set up voice" once (108 MB download, 124 MB on disk), t
 Moonshine, a small English speech model, runs on the processor. It can mishear short orders; the window shows what it
 heard.
 
+## Helper
+
+Ordinary sentences: "make it calmer at night", "when I open Spotify, make it green", "start a 45 minute focus", "undo".
+Rules find times, amounts and app names, and MiniLM finds the nearest thing the app can do. It is not a general chatbot,
+which would need gigabytes.
+
+## Pictures
+
+"Take colours from a picture" (or drop one on the window) clusters the picture's colours into a look. The window sends
+the app 48 x 48 colour values, never the picture itself, and nothing leaves the laptop.
+
+## Play
+
+Two games on the four zones, Reaction and Memory, and a full-screen music visualiser with three styles.
+
 ## Effect maker and sharing
 
 Draw an animation with up to 32 steps on a grid: one row for each zone, one column for each moment. Any look can be
@@ -79,6 +94,12 @@ your looks, learns from the rest, guesses the hidden ones, and compares itself w
   goes dark when Windows is locked, and uses the webcam to notice you leaving if the webcam is on.
 - **Colour vision** (in Settings): alerts, meters and AI colours that are easier to tell apart with red-green or
   blue-yellow colour blindness.
+
+## Typing coach
+
+Off until you turn it on. It counts key presses, and corrections with Backspace or Delete, to show words a minute and
+how much you keep, day by day. When you get slower and correct more than earlier in the same sitting, the keys breathe
+orange. That is a hint, not a medical measurement.
 
 ## Focus timer and alerts
 
@@ -106,7 +127,8 @@ number at once. Habits are stored in `%LOCALAPPDATA%\AuroraLOQ` with the time, t
 and your colours. The control window works only on this laptop.
 
 Sky mode sends the town you type to Open-Meteo, then its position rounded to about 10 km. Without a town it sends
-nothing. The length of your pauses is kept in `pauses.json` as plain seconds. The app looks on GitHub for updates.
+nothing. The typing coach
+saves daily totals in `typing.json`, never which keys. The length of your pauses is kept in `pauses.json` as plain seconds. The app looks on GitHub for updates.
 
 The webcam opens only when you turn it on in the controls, and it is always off after a restart. A picture is looked at
 once in memory and thrown away. The stats are counts in `%LOCALAPPDATA%\AuroraLOQ\stats.json` and never leave the laptop.

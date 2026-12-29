@@ -1,4 +1,5 @@
 """Turns the current mode into colours thirty times a second."""
+import colorsys
 import json
 import math
 import threading
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import apps, audio, context, day, effects, focus, game, habits, hotkeys, keys, looks, screen, sight, sky, speech, stats, system, update, vision, words
+from . import apps, audio, chat, coach, context, day, effects, focus, game, habits, hotkeys, keys, looks, play, screen, sight, sky, speech, stats, system, update, vision, words
 from .device import Keyboard
 
 FPS = 30
@@ -16,8 +17,8 @@ MODES = AI_MODES + list(effects.EFFECTS) + ["cpu", "custom"]
 OWN_COLORS = {"static", "breathe", "wave", "aurora", "scanner", "rain", "heartbeat"}
 # Seconds to glide to a new colour, before the user's smoothing setting.
 GLIDE = {"habits": 1.2, "screen": 0.18, "sound": 0.05, "typing": 0.04, "cpu": 0.4,
-         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "sky": 0.5, "apps": 0.35, "custom": 0.0}
-EXACT = {"static", "system", "focus", "custom"}       # shown as they are, without Boost
+         "game": 0.12, "system": 0.8, "focus": 0.3, "webcam": 0.6, "sky": 0.5, "apps": 0.35, "custom": 0.0, "play": 0.0}
+EXACT = {"static", "system", "focus", "custom", "play"}       # shown as they are, without Boost
 MADE = {"sound", "screen", "game", "webcam", "sky", "apps"}       # colours nobody chose by hand
 
 DEFAULTS = {
@@ -27,7 +28,7 @@ DEFAULTS = {
     "auto_update": True,
     "alert_heat": True, "alert_battery": True, "alert_notify": True, "focus_minutes": 25, "break_minutes": 5,
     "games": {}, "beat_lead": 0.04, "custom": "", "customs": {},
-    "place": {}, "schedule": [], "smart_sleep": True, "sight": "all", "apps": {},
+    "place": {}, "schedule": [], "smart_sleep": True, "coach": False, "best": {}, "sight": "all", "apps": {},
     "profiles": {},
 }
 RANGE = {"brightness": (0, 1), "speed": (.1, 3), "saturation": (0, 1.6), "smoothing": (0, 4),
@@ -58,12 +59,14 @@ def clean(changes):
     for k, v in changes.items():
         if k in RANGE:
             out[k] = _num(v, *RANGE[k])
-        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "smart_sleep", "alert_heat", "alert_battery", "alert_notify"):
+        elif k in ("on", "allow_unlisted", "hotkeys", "auto_update", "smart_sleep", "coach", "alert_heat", "alert_battery", "alert_notify"):
             out[k] = bool(v)
         elif k == "mode":
             if v not in MODES:
                 raise ValueError(f"unknown mode {v!r}")
             out[k] = v
+        elif k == "best":
+            out[k] = {g: int(_num(v[g], 0, 1e5)) for g in ("reaction", "memory") if g in v}
         elif k == "sight":
             if v not in sight.CHOICES:
                 raise ValueError("unknown kind of sight")
@@ -137,6 +140,7 @@ class Engine(threading.Thread):
         self.camera = vision.Camera(self.gesture)
         self.sky, self.apps, self.sleeper, self.clock = sky.Sky(self.s), apps.Apps(self.s), day.Sleeper(self.folder), time.time()
         self.happened = ""
+        self.arcade, self.coach, self.helper = play.Arcade(), coach.Coach(self.folder), chat.Helper(self)
         self.stats, self.trying, self.trying_until = stats.Stats(self.folder), None, 0.0
         self._guess, self._guess_at = np.zeros((4, 3)), 0.0
 
@@ -248,33 +252,56 @@ class Engine(threading.Thread):
         else:
             self.focus.stop()
 
-    def describe(self, text):
-        """Light the keys to match a phrase. Returns what the language model saw in it."""
+    def lang(self):
         with self.language_lock:
             if self.language is None:
                 self.language = words.Language()
-        d = self.language.describe(words.phrase(text))
+            return self.language
+
+    def picture(self, text):
+        """Settings that match a phrase, and what the language model saw in it."""
+        d = self.lang().describe(words.phrase(text))
         if not d:
             raise ValueError("I couldn't picture that. Try something like: rainy night in Tokyo.")
         change = {"mode": d["effect"], "on": True}
         if d["colors"]:
             change["colors"] = d["colors"]
+        return change, ", ".join(d["found"])
+
+    def photo(self, pixels):
+        """Colours for the keys from a small copy of a picture: N rows of red, green, blue."""
+        px = np.asarray(pixels, float).reshape(-1, 3) / 255
+        if not 16 <= len(px) <= 10000 or not np.isfinite(px).all():
+            raise ValueError("I couldn't read that picture.")
+        c, share = screen.kmeans(px, screen.seed(px))
+        vivid = share * (0.15 + np.ptp(c, axis=1))
+        pick = c[vivid.argsort()[::-1][:4]]
+        pick = np.concatenate([pick, pick])[:4]
+        pick = pick[np.argsort([colorsys.rgb_to_hsv(*p)[0] for p in pick])]
+        pick = pick - pick.min(1, keepdims=True) * 0.6              # LEDs wash out, so take some grey away
+        pick = pick / np.maximum(pick.max(1, keepdims=True), 0.02) * np.clip(pick.max(1, keepdims=True) * 1.6, .35, 1)
+        # A picture full of different colours moves, a quiet one stays still.
+        busy = float(np.ptp(c, axis=1).mean() + c.std(0).mean())
         self.focus.stop()
-        self.set(change)
-        return "Looks like: " + ", ".join(d["found"])
+        self.set({"colors": (pick * 255).clip(0, 255).tolist(), "mode": "aurora" if busy > .55 else "static", "on": True})
+        return "Your picture is on the keys" + (", moving because it is so colourful." if busy > .55 else ".")
+
+    def arcade_press(self, zone):
+        a = self.arcade
+        was = a.state
+        a.press(zone)
+        if a.state == "over" and was != "over" and a.counts:
+            best = self.s["best"].get(a.game)
+            if best is None or (a.score < best if a.game == "reaction" else a.score > best):
+                self.set({"best": {**self.s["best"], a.game: a.score}})
+                a.note += ", your best!"
 
     def obey(self, text, spoken=True):
-        """An order such as 'music mode', or else a look to describe."""
+        """Anything typed or said to the app."""
         text = str(text)[:200]
         if spoken:
             text = words.repair(text)
-        action = words.command(text)
-        if not action:
-            return self.describe(text)
-        if action.startswith("mode:"):
-            self.focus.stop()
-        hotkeys.act(self, action)
-        return "Done: " + text.strip().rstrip(".!?")
+        return self.helper.reply(text)
 
     def town(self, name):
         name = str(name).strip()[:60]
@@ -361,6 +388,8 @@ class Engine(threading.Thread):
             return self.focus.colors()
         if mode == "webcam":
             return self.camera.colors() if self.camera.live else np.array(self.s["colors"]) / 255 * 0.35
+        if mode == "play":
+            return self.arcade.colors(time.monotonic())
         if mode == "sky":
             return self.sky.colors(self.phase)
         if mode == "apps":
@@ -382,6 +411,13 @@ class Engine(threading.Thread):
         self.active = "focus" if self.focus.phase else self.choose() if s["mode"] == "autopilot" else s["mode"]
         if time.monotonic() < self.trying_until:
             self.active = "custom"
+        if self.arcade.game:
+            self.active = "play"
+        self.keys.coach = self.coach if s["coach"] else None
+        if s["coach"]:
+            self.keys.want()
+            if self.coach.turn(time.time()):
+                self.monitor.alerts.show("tired", time.monotonic(), 8)
         self.ears.quick = self.active == "game"
         c = np.clip(self.target(self.active, dt), 0, 1)
         tau = GLIDE.get(self.active, 0.06) * s["smoothing"]
@@ -399,7 +435,7 @@ class Engine(threading.Thread):
         watching = self.active in ("screen", "game", "sound") and time.monotonic() - self.ears.last_audio < 3 or self.sensor.app in ("game", "media")
         light = self.sleeper.update(context.idle_seconds(), s["idle_minutes"] * 60, s["smart_sleep"], watching,
                                     time.monotonic() - c.seen if c.live else None, self.sensor.locked)
-        goal = 0.0 if not s["on"] else 1.0 if self.focus.phase else light
+        goal = 0.0 if not s["on"] else 1.0 if self.focus.phase or self.arcade.game else light
         self.dim += (goal - self.dim) * min(1, dt * 4)
         if abs(goal - self.dim) < 0.004:
             self.dim = goal
@@ -445,6 +481,7 @@ class Engine(threading.Thread):
             self.join(2)
         self.camera.on = False
         self.stats.save()
+        self.coach.save()
         self.save()
         self.kb.close()
 
@@ -453,7 +490,7 @@ class Engine(threading.Thread):
         return {"settings": self.s, "device": self.kb.status, "active": self.active, "why": self.why,
                 "error": self.error, "hotkeys": self.hotkeys.info(), "context": self.sensor.snapshot(),
                 "update": self.updater.info(), "tray_error": self.tray_error,
-                "camera": self.camera.info(), "sky": self.sky.info(), "sleep": self.sleeper.info(), "app": self.sensor.exe,
+                "camera": self.camera.info(), "sky": self.sky.info(), "sleep": self.sleeper.info(), "app": self.sensor.exe, "play": self.arcade.info(), "coach": self.coach.info(),
                 "voice": self.voice.info(), "focus": self.focus.info(), "system": self.monitor.info(),
                 "alert": self.monitor.alerts.now_showing if time.monotonic() < self.monitor.alerts.until else None,
                 "game": {"exe": self.sensor.exe, "danger": round(self.eyes.danger.level, 2),

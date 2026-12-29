@@ -64,7 +64,8 @@ def make(engine, port=0):
             engine.viewers += 1
             try:
                 while engine.running:
-                    d = {"z": engine.shown, "b": [round(float(x), 2) for x in engine.ears.bands]}
+                    d = {"z": engine.shown, "b": [round(float(x), 2) for x in engine.ears.bands],
+                         "p": round(engine.ears.tempo.pulse(time.monotonic(), engine.s["beat_lead"]), 2)}
                     if n % 8 == 0:
                         d["info"] = engine.info()
                     self.wfile.write(b"data: " + json.dumps(d).encode() + b"\n\n")
@@ -108,6 +109,18 @@ def make(engine, port=0):
                     if d.get("reset"):
                         engine.stats.reset()
                     return self.reply(200, engine.stats.info(engine.habits))
+                elif path == "/api/photo":
+                    said = engine.photo(d["pixels"])
+                    return self.reply(200, {**engine.info(), "said": said})
+                elif path == "/api/play":
+                    if "zone" in d:
+                        engine.arcade_press(d["zone"])
+                    elif d.get("game"):
+                        engine.arcade.start(d["game"])
+                    else:
+                        engine.arcade.stop()
+                elif path == "/api/coach":
+                    engine.coach.forget()
                 elif path == "/api/town":
                     engine.town(d.get("name", ""))
                 elif path == "/api/app":
