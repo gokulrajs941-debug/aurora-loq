@@ -12,7 +12,9 @@ function WaitFor($what, $test) {
   throw "Timed out: $what"
 }
 function Install {
-  $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$env:TEMP\setup.log" -Wait -PassThru
+  $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$env:TEMP\setup.log" -PassThru
+  $null = $p.Handle                          # keeps the exit code readable
+  if (-not $p.WaitForExit(120000)) { Get-Content $env:TEMP\setup.log -Tail 40; throw "Installer hangs" }
   if ($p.ExitCode) { Get-Content $env:TEMP\setup.log -Tail 40; throw "Installer failed: $($p.ExitCode)" }
 }
 Install
@@ -33,6 +35,6 @@ if ($all.Count -ne 1) { throw "$($all.Count) copies are running" }
 WaitFor "answer" { try { (Ask "/api/set").settings.mode -eq "rain" } catch { $false } }
 "update over a running copy works and keeps the settings"
 
-Start-Process "$env:LOCALAPPDATA\Programs\Aurora LOQ\unins000.exe" "/VERYSILENT" -Wait
+Start-Process "$env:LOCALAPPDATA\Programs\Aurora LOQ\unins000.exe" "/VERYSILENT"
 WaitFor "uninstall" { -not (Test-Path $exe) -and -not (Get-Process "Aurora LOQ" -ErrorAction Ignore) }
 "uninstall works"
