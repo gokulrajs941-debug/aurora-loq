@@ -1,4 +1,5 @@
 """Typing coach: speed, corrections and signs of tiredness. It counts keys, it never knows which ones."""
+
 import json
 import time
 from collections import deque
@@ -7,6 +8,7 @@ from pathlib import Path
 
 class Coach:
     """Counts per minute. A minute counts as typing when it has at least 40 keys."""
+
     ENOUGH = 40
 
     def __init__(self, folder):
@@ -51,7 +53,7 @@ class Coach:
     def fading(self, minute):
         """Slower and with more corrections than earlier in this sitting."""
         sit = []
-        for m in reversed(self.minutes):                   # back to the last break of 10 minutes
+        for m in reversed(self.minutes):  # back to the last break of 10 minutes
             if (sit[-1][0] if sit else minute) - m[0] > 10:
                 break
             sit.append(m)
@@ -69,12 +71,22 @@ class Coach:
             pass
 
     def forget(self):
+        """Delete the whole typing history."""
         self.days = {}
         self.minutes.clear()
         self.file.unlink(missing_ok=True)
 
     def info(self):
+        """Speed, accuracy and daily totals for the control window."""
         last = list(self.minutes)[-10:]
         keys, fixes = sum(m[1] for m in last), sum(m[2] for m in last)
-        return {"speed": round((keys - fixes) / 5 / len(last)) if last else 0, "right": round(1 - fixes / keys, 3) if keys else None, "tired": self.tired,
-                "days": {d: {"speed": round((k - f) / 5 / m), "right": round(1 - f / k, 3), "best": b, "minutes": m} for d, (m, k, f, b) in list(self.days.items())[-14:] if m and k}}
+        return {
+            "speed": round((keys - fixes) / 5 / len(last)) if last else 0,
+            "right": round(1 - fixes / keys, 3) if keys else None,
+            "tired": self.tired,
+            "days": {
+                d: {"speed": round((k - f) / 5 / m), "right": round(1 - f / k, 3), "best": b, "minutes": m}
+                for d, (m, k, f, b) in list(self.days.items())[-14:]
+                if m and k
+            },
+        }

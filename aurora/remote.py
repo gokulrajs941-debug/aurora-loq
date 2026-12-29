@@ -3,6 +3,7 @@
 It is a separate server with its own code, and it can only change lights. The
 webcam, microphone, updates, plugins and everything else stay out of its reach.
 """
+
 import ipaddress
 import json
 import secrets
@@ -14,7 +15,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 WEB = Path(__file__).parent / "web"
-FILES = {"/": ("phone.html", "text/html"), "/phone.js": ("phone.js", "text/javascript"), "/phone.css": ("phone.css", "text/css")}
+FILES = {
+    "/": ("phone.html", "text/html"),
+    "/phone.js": ("phone.js", "text/javascript"),
+    "/phone.css": ("phone.css", "text/css"),
+}
 PORT = 8735
 
 
@@ -31,6 +36,7 @@ def address():
 
 
 def near(ip):
+    """True for addresses on a home network or this laptop."""
     try:
         a = ipaddress.ip_address(ip)
         return a.is_private or a.is_loopback
@@ -39,6 +45,8 @@ def near(ip):
 
 
 class Remote(threading.Thread):
+    """Runs the phone page while the setting is on."""
+
     def __init__(self, engine):
         super().__init__(daemon=True)
         self.engine, self.server, self.url, self.error = engine, None, "", ""
@@ -57,9 +65,18 @@ class Remote(threading.Thread):
         return code
 
     def state(self):
-        s = self.engine.s
-        return {"on": s["on"], "mode": s["mode"], "brightness": s["brightness"], "colors": s["colors"], "shown": self.engine.shown, "profiles": list(s["profiles"]),
-                "customs": list(s["customs"]), "custom": s["custom"], "focus": bool(self.engine.focus.phase)}
+        s = self.engine.settings
+        return {
+            "on": s["on"],
+            "mode": s["mode"],
+            "brightness": s["brightness"],
+            "colors": s["colors"],
+            "shown": self.engine.shown,
+            "profiles": list(s["profiles"]),
+            "customs": list(s["customs"]),
+            "custom": s["custom"],
+            "focus": bool(self.engine.focus.phase),
+        }
 
     def do(self, d):
         """The only things a phone can do."""
@@ -69,10 +86,10 @@ class Remote(threading.Thread):
             allowed = {k: d[k] for k in ("on", "brightness", "colors") if k in d}
             if "mode" in d and d["mode"] not in ("webcam", "plugin"):
                 allowed["mode"] = d["mode"]
-            if d.get("custom") in e.s["customs"]:
+            if d.get("custom") in e.settings["customs"]:
                 allowed.update(custom=d["custom"], mode="custom")
             e.set(allowed)
-        elif kind == "profile" and d.get("name") in e.s["profiles"]:
+        elif kind == "profile" and d.get("name") in e.settings["profiles"]:
             e.profile("apply", d["name"])
         elif kind == "look":
             change, _ = e.picture(str(d.get("text", ""))[:200])
@@ -85,7 +102,7 @@ class Remote(threading.Thread):
     def run(self):
         """Opens and closes the page as the setting changes, and follows the laptop to another network."""
         while self.engine.running:
-            want = self.engine.s["remote"]
+            want = self.engine.settings["remote"]
             if self.server and (not want or self.fresh or self.ip != address()):
                 self.stop()
             if want and not self.server:
@@ -96,6 +113,7 @@ class Remote(threading.Thread):
             time.sleep(1)
 
     def open(self, ip):
+        """Start the phone page on this network address."""
         fresh, self.fresh = self.fresh, False
         code, remote = self.code(fresh), self
         self.ip = ip
@@ -112,14 +130,26 @@ class Remote(threading.Thread):
             def reply(self, status, body, kind="application/json"):
                 body = body if isinstance(body, bytes) else json.dumps(body).encode()
                 self.send_response(status)
-                for k, v in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
-                             ("X-Content-Type-Options", "nosniff"), ("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")):
+                for k, v in (
+                    ("Content-Type", kind + "; charset=utf-8"),
+                    ("Content-Length", str(len(body))),
+                    ("Cache-Control", "no-store"),
+                    ("Referrer-Policy", "no-referrer"),
+                    ("X-Content-Type-Options", "nosniff"),
+                    (
+                        "Content-Security-Policy",
+                        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+                    ),
+                ):
                     self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(body)
 
             def fits(self):
-                return near(self.client_address[0]) and self.headers.get("Host", "") == f"{ip}:{self.server.server_port}"
+                return (
+                    near(self.client_address[0])
+                    and self.headers.get("Host", "") == f"{ip}:{self.server.server_port}"
+                )
 
             def do_GET(self):
                 if not self.fits() or self.path not in FILES:
@@ -144,7 +174,10 @@ class Remote(threading.Thread):
 
         class Server(ThreadingHTTPServer):
             daemon_threads = True
-            allow_reuse_address = sys.platform != "win32"      # on Windows this would let two programs share the port
+            allow_reuse_address = (
+                sys.platform != "win32"
+            )  # on Windows this would let two programs share the port
+
         for port in (PORT, PORT + 1, 0):
             try:
                 self.server = Server((ip, port), Handler)
@@ -166,7 +199,10 @@ class Remote(threading.Thread):
     def picture(url):
         """The address as a QR code: rows of 0 and 1."""
         import segno
-        return ["".join("1" if c else "0" for c in row) for row in segno.make(url, error="m", micro=False).matrix]
+
+        return [
+            "".join("1" if c else "0" for c in row) for row in segno.make(url, error="m", micro=False).matrix
+        ]
 
     def info(self):
         return {"on": bool(self.server), "url": self.url, "rows": self.rows, "error": self.error}

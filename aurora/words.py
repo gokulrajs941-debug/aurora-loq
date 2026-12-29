@@ -4,6 +4,7 @@ A small language model (MiniLM) places a phrase near scenes with a similar
 meaning, so "rainy night in Tokyo" finds rain and neon city although neither
 is spelled that way in the list. Colour names in the phrase always win.
 """
+
 import re
 import unicodedata
 
@@ -67,20 +68,54 @@ SCENES = {
     "dragon, medieval fantasy": ("ff3000 00a040 ff8000 008060", "fire"),
 }
 COLORS = {
-    "red": "ff0000", "crimson": "e00020", "maroon": "800010", "orange": "ff6000", "amber": "ff9000",
-    "gold": "ffb000", "golden": "ffb000", "yellow": "ffd800", "lime": "90ff00", "green": "00ff20",
-    "emerald": "00d060", "mint": "60ffb0", "teal": "00b0a0", "turquoise": "00e0c8", "cyan": "00f0ff",
-    "sky blue": "50b8ff", "blue": "0030ff", "navy": "001090", "indigo": "4000ff", "violet": "8000ff",
-    "purple": "a000ff", "lavender": "b090ff", "magenta": "ff00d0", "pink": "ff4090", "white": "ffffff",
-    "silver": "c8d4e8", "brown": "a04808",
+    "red": "ff0000",
+    "crimson": "e00020",
+    "maroon": "800010",
+    "orange": "ff6000",
+    "amber": "ff9000",
+    "gold": "ffb000",
+    "golden": "ffb000",
+    "yellow": "ffd800",
+    "lime": "90ff00",
+    "green": "00ff20",
+    "emerald": "00d060",
+    "mint": "60ffb0",
+    "teal": "00b0a0",
+    "turquoise": "00e0c8",
+    "cyan": "00f0ff",
+    "sky blue": "50b8ff",
+    "blue": "0030ff",
+    "navy": "001090",
+    "indigo": "4000ff",
+    "violet": "8000ff",
+    "purple": "a000ff",
+    "lavender": "b090ff",
+    "magenta": "ff00d0",
+    "pink": "ff4090",
+    "white": "ffffff",
+    "silver": "c8d4e8",
+    "brown": "a04808",
 }
-EFFECT_WORDS = {"static": "static", "still": "static", "solid": "static", "breathe": "breathe", "breathing": "breathe",
-                "wave": "wave", "waves": "wave", "rainbow": "rainbow", "aurora": "aurora", "scanner": "scanner",
-                "fire": "fire", "rain": "rain", "heartbeat": "heartbeat"}
+EFFECT_WORDS = {
+    "static": "static",
+    "still": "static",
+    "solid": "static",
+    "breathe": "breathe",
+    "breathing": "breathe",
+    "wave": "wave",
+    "waves": "wave",
+    "rainbow": "rainbow",
+    "aurora": "aurora",
+    "scanner": "scanner",
+    "fire": "fire",
+    "rain": "rain",
+    "heartbeat": "heartbeat",
+}
 
 
 def rgb(h):
-    return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+    """'ff8000' becomes [255, 128, 0]."""
+    return [int(h[i : i + 2], 16) for i in (0, 2, 4)]
 
 
 class Language:
@@ -88,10 +123,13 @@ class Language:
 
     def __init__(self):
         import onnxruntime as ort
+
         o = ort.SessionOptions()
         o.intra_op_num_threads = 2
         self.net = ort.InferenceSession(str(MODELS / "minilm.onnx"), o, providers=["CPUExecutionProvider"])
-        self.vocab = {w: i for i, w in enumerate((MODELS / "minilm_vocab.txt").read_text("utf-8").splitlines())}
+        self.vocab = {
+            w: i for i, w in enumerate((MODELS / "minilm_vocab.txt").read_text("utf-8").splitlines())
+        }
         self.names = list(SCENES)
         # Compare with each part of a scene's description, and with the whole of it.
         texts, self.owner = [], []
@@ -102,6 +140,7 @@ class Language:
         self.owner, self.scene_vectors = np.array(self.owner), self.embed(texts)
 
     def tokens(self, text):
+        """Split text into MiniLM's word pieces."""
         text = unicodedata.normalize("NFD", text.lower())
         text = "".join(c for c in text if unicodedata.category(c) != "Mn")
         ids = [101]
@@ -121,10 +160,11 @@ class Language:
         return ids[:127] + [102]
 
     def embed(self, texts):
+        """One vector per text. Similar meanings point in similar directions."""
         rows = [self.tokens(t) for t in texts]
         ids = np.zeros((len(rows), max(map(len, rows))), np.int64)
         for i, r in enumerate(rows):
-            ids[i, :len(r)] = r
+            ids[i, : len(r)] = r
         mask = (np.arange(ids.shape[1]) < np.array([len(r) for r in rows])[:, None]).astype(np.int64)
         h = self.net.run(None, {"input_ids": ids, "attention_mask": mask, "token_type_ids": ids * 0})[0]
         v = (h * mask[..., None]).sum(1) / mask.sum(1)[:, None]
@@ -132,7 +172,10 @@ class Language:
 
     def match(self, text):
         """The best scenes: one for each part of the phrase, else one for the whole."""
-        parts = [p.strip() for p in re.split(r"\b(?:in|with|and|at|on|over|under|during|near|of)\b|,", text.lower())]
+        parts = [
+            p.strip()
+            for p in re.split(r"\b(?:in|with|and|at|on|over|under|during|near|of)\b|,", text.lower())
+        ]
         parts = [p for p in parts if len(p) > 2]
         near = self.embed([text] + parts) @ self.scene_vectors.T
         score = np.zeros((len(near), len(self.names)))
@@ -156,13 +199,34 @@ class Language:
             taken = re.sub(rf"\b{name}\b", lambda m: " " * len(m[0]), taken)
         named = [n for _, n in sorted(spots)]
         effect = next((e for w, e in EFFECT_WORDS.items() if f" {w} " in low), None)
-        rest = " ".join(w for w in taken.split() if w not in ("and", "the", "a", "light", "lights", "colour", "color", "keyboard", "keys", "with", "some"))
+        rest = " ".join(
+            w
+            for w in taken.split()
+            if w
+            not in (
+                "and",
+                "the",
+                "a",
+                "light",
+                "lights",
+                "colour",
+                "color",
+                "keyboard",
+                "keys",
+                "with",
+                "some",
+            )
+        )
         strong = self.match(rest if named else text) if rest and rest not in EFFECT_WORDS else []
         if not (strong or named or effect):
             return None
         looks = [SCENES[self.names[i]] for i in strong]
         if named:
-            c = [rgb(COLORS[named[i * len(named) // 4]]) for i in range(4)] if len(named) <= 4 else [rgb(COLORS[n]) for n in named[:4]]
+            c = (
+                [rgb(COLORS[named[i * len(named) // 4]]) for i in range(4)]
+                if len(named) <= 4
+                else [rgb(COLORS[n]) for n in named[:4]]
+            )
         elif looks:
             p = [[rgb(h) for h in look[0].split()] for look in looks]
             c = p[0] if len(p) == 1 else [p[0][0], p[1][0], p[0][2], p[1][2]]
@@ -170,7 +234,7 @@ class Language:
             c = None
         moving = [look[1] for look in looks if look[1] not in ("static", "aurora", "breathe")]
         effect = effect or (moving[0] if moving else looks[0][1] if looks else "static")
-        if c and effect == "rainbow":       # these two make their own colours
+        if c and effect == "rainbow":  # these two make their own colours
             effect = "wave"
         if named and effect == "fire":
             effect = "aurora"
@@ -178,21 +242,45 @@ class Language:
         return {"colors": c, "effect": effect, "found": found[:4] or [effect]}
 
 
-MODE_WORDS = {"autopilot": "autopilot", "auto pilot": "autopilot", "automatic": "autopilot", "music": "sound", "sound": "sound",
-              "screen": "screen", "movie": "screen", "habits": "habits", "habit": "habits", "typing": "typing", "game": "game",
-              "gaming": "game", "system": "system", "webcam": "webcam", "camera": "webcam", "sky": "sky", "weather": "sky", "apps": "apps", "app": "apps", "app colour": "apps", "app colours": "apps"}
+MODE_WORDS = {
+    "autopilot": "autopilot",
+    "auto pilot": "autopilot",
+    "automatic": "autopilot",
+    "music": "sound",
+    "sound": "sound",
+    "screen": "screen",
+    "movie": "screen",
+    "habits": "habits",
+    "habit": "habits",
+    "typing": "typing",
+    "game": "game",
+    "gaming": "game",
+    "system": "system",
+    "webcam": "webcam",
+    "camera": "webcam",
+    "sky": "sky",
+    "weather": "sky",
+    "apps": "apps",
+    "app": "apps",
+    "app colour": "apps",
+    "app colours": "apps",
+}
 ORDERS = [
     (r"(lights?|keyboard|it|everything) off|(turn|switch) off|go dark|lights out", "off"),
     (r"(lights?|keyboard|it|everything) (back )?on$|(turn|switch) on", "on"),
     (r"(stop|end|cancel|quit) (the )?(focus|timer|break|pomodoro)", "focus:stop"),
-    (r"(start|begin) (the |a |my )?(focus|timer|pomodoro)|focus (time|timer|mode)|^focus$|pomodoro", "focus:start"),
+    (
+        r"(start|begin) (the |a |my )?(focus|timer|pomodoro)|focus (time|timer|mode)|^focus$|pomodoro",
+        "focus:start",
+    ),
     (r"(full|max|maximum) (brightness|light)|brightest", "full"),
     (r"brighter|more (light|brightness|bright)|(turn|light) it up", "up"),
     (r"dimmer|darker|less (light|brightness|bright)|(turn|tone) it down|\bdim\b", "down"),
     (r"next (effect|one|mode)|change (the )?effect", "effect"),
     (r"surprise|random", "random"),
     (r"i (like|love) (this|it)", "teach"),
-    (r"\bfaster\b|speed up", "faster"), (r"\bslower\b|slow down", "slower"),
+    (r"\bfaster\b|speed up", "faster"),
+    (r"\bslower\b|slow down", "slower"),
 ]
 
 
@@ -214,13 +302,33 @@ def command(text):
 def phrase(text):
     """Drops 'make it', 'give me' and the like before describing."""
     t = text.strip().rstrip(".!?")
-    return re.sub(r"(?i)^(please\s+)?((make|turn|set|paint|give me|show me|i want|change|put on|switch)\s*)(it|the lights?|the keyboard|the keys|my keyboard|them)?\s*(to|into|look like|feel like|like)?\s+", "", t + " ").strip()
+    return re.sub(
+        r"(?i)^(please\s+)?((make|turn|set|paint|give me|show me|i want|change|put on|switch)\s*)(it|the lights?|the keyboard|the keys|my keyboard|them)?\s*(to|into|look like|feel like|like)?\s+",
+        "",
+        t + " ",
+    ).strip()
 
 
 KNOWN = [f"{w} mode" for w in MODE_WORDS] + [
-    "lights off", "lights on", "turn off the lights", "turn on the lights", "make it brighter", "make it dimmer", "brighter",
-    "dimmer", "full brightness", "next effect", "surprise me", "i like this", "faster", "slower",
-    "start the focus timer", "stop the focus timer", "start focus", "stop focus"]
+    "lights off",
+    "lights on",
+    "turn off the lights",
+    "turn on the lights",
+    "make it brighter",
+    "make it dimmer",
+    "brighter",
+    "dimmer",
+    "full brightness",
+    "next effect",
+    "surprise me",
+    "i like this",
+    "faster",
+    "slower",
+    "start the focus timer",
+    "stop the focus timer",
+    "start focus",
+    "stop focus",
+]
 
 
 def _sound(text):
@@ -232,6 +340,7 @@ def _sound(text):
 def repair(heard):
     """Speech recognition slips on short orders ("gay mode"). Snap near misses to known ones."""
     from difflib import SequenceMatcher
+
     if command(heard) or any(re.search(rf"\b{c}\b", heard.lower()) for c in COLORS):
         return heard
     s = _sound(heard)

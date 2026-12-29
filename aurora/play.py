@@ -1,19 +1,23 @@
 """Two games on the four zones: Reaction and Memory."""
+
 import random
 import time
 
 import numpy as np
 
-COLORS = np.array([[0, .55, 1], [0, 1, .3], [1, .75, 0], [1, .05, .35]])
+COLORS = np.array([[0, 0.55, 1], [0, 1, 0.3], [1, 0.75, 0], [1, 0.05, 0.35]])
 
 
 class Arcade:
+    """Runs the Reaction and Memory games."""
+
     def __init__(self):
         self.game, self.state, self.score, self.last, self.note = None, "", 0, None, ""
         self.zone, self.at, self.until, self.order, self.step, self.times = 0, 0.0, 0.0, [], 0, []
         self.pressed, self.pressed_at, self.touched = -1, 0.0, 0.0
 
     def start(self, game, now=None):
+        """Begin a new game."""
         now = time.monotonic() if now is None else now
         if game not in ("reaction", "memory"):
             raise ValueError("unknown game")
@@ -39,7 +43,7 @@ class Arcade:
         return max(0.28, 0.62 - 0.025 * len(self.order))
 
     def update(self, now):
-        if self.game and now - self.touched > 60:            # you walked off
+        if self.game and now - self.touched > 60:  # you walked off
             self.stop()
         if self.state == "wait" and now >= self.at:
             self.state, self.at = "go", now
@@ -49,6 +53,7 @@ class Arcade:
             self.state = "repeat"
 
     def press(self, zone, now=None):
+        """Judge a press on one zone."""
         now = time.monotonic() if now is None else now
         zone = int(zone)
         if not self.game or not 0 <= zone <= 3:
@@ -80,6 +85,7 @@ class Arcade:
         self.state, self.note, self.at, self.counts = "over", note, now, counts
 
     def colors(self, now):
+        """The game's lights, and its steps that depend on time."""
         self.update(now)
         out = COLORS * 0.05
         if self.state == "go":
@@ -93,11 +99,21 @@ class Arcade:
                 out[self.order[int(i)]] = COLORS[self.order[int(i)]]
         elif self.state == "over":
             good, t = getattr(self, "counts", False), now - self.at
-            out = np.tile([0, 1, .4] if good else [1, .05, 0], (4, 1)) * (max(0, 1 - t / 1.5) * (0.4 + 0.6 * (t * 4 % 1 < .5)))
+            out = np.tile([0, 1, 0.4] if good else [1, 0.05, 0], (4, 1)) * (
+                max(0, 1 - t / 1.5) * (0.4 + 0.6 * (t * 4 % 1 < 0.5))
+            )
         if self.state == "repeat" and now - self.pressed_at < 0.25:
             out[self.pressed] = COLORS[self.pressed]
         return out
 
     def info(self):
-        return {"game": self.game, "state": self.state, "note": self.note, "last": self.last, "done": len(self.times),
-                "length": len(self.order), "score": self.score, "counts": getattr(self, "counts", False)}
+        return {
+            "game": self.game,
+            "state": self.state,
+            "note": self.note,
+            "last": self.last,
+            "done": len(self.times),
+            "length": len(self.order),
+            "score": self.score,
+            "counts": getattr(self, "counts", False),
+        }

@@ -3,6 +3,7 @@
 Every call needs a random key made at start, and the Host header is checked, so
 a website open in the browser can't drive the keyboard.
 """
+
 import json
 import secrets
 import threading
@@ -12,11 +13,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 WEB = Path(__file__).parent / "web"
-FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-         "/app.js": ("app.js", "text/javascript"), "/pages.js": ("pages.js", "text/javascript")}
+FILES = {
+    "/": ("index.html", "text/html"),
+    "/app.css": ("app.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/pages.js": ("pages.js", "text/javascript"),
+}
 
 
 def make(engine, port=0):
+    """Create the web server and the secret address of the control window."""
     key = secrets.token_urlsafe(24)
 
     class Handler(BaseHTTPRequestHandler):
@@ -33,15 +39,18 @@ def make(engine, port=0):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy",
-                             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+            )
             self.end_headers()
             self.wfile.write(body)
 
         def allowed(self, given):
             host = self.headers.get("Host", "")
-            return host == f"127.0.0.1:{self.server.server_port}" and \
-                secrets.compare_digest((given or "").encode(), key.encode())
+            return host == f"127.0.0.1:{self.server.server_port}" and secrets.compare_digest(
+                (given or "").encode(), key.encode()
+            )
 
         def do_GET(self):
             u = urlparse(self.path)
@@ -64,8 +73,13 @@ def make(engine, port=0):
             engine.viewers += 1
             try:
                 while engine.running:
-                    d = {"z": engine.shown, "b": [round(float(x), 2) for x in engine.ears.bands],
-                         "p": round(engine.ears.tempo.pulse(time.monotonic(), engine.s["beat_lead"]), 2)}
+                    d = {
+                        "z": engine.shown,
+                        "b": [round(float(x), 2) for x in engine.ears.bands],
+                        "p": round(
+                            engine.ears.tempo.pulse(time.monotonic(), engine.settings["beat_lead"]), 2
+                        ),
+                    }
                     if n % 8 == 0:
                         d["info"] = engine.info()
                     self.wfile.write(b"data: " + json.dumps(d).encode() + b"\n\n")
@@ -100,7 +114,9 @@ def make(engine, port=0):
                     said = engine.obey(d["text"], spoken=False)
                     return self.reply(200, {**engine.info(), "said": said})
                 elif path == "/api/voice":
-                    {"install": engine.voice.install, "start": engine.voice.start, "stop": engine.voice.stop}[d["do"]]()
+                    {"install": engine.voice.install, "start": engine.voice.start, "stop": engine.voice.stop}[
+                        d["do"]
+                    ]()
                 elif path == "/api/camera":
                     engine.camera.on = bool(d["on"])
                 elif path == "/api/custom":
@@ -124,7 +140,7 @@ def make(engine, port=0):
                 elif path == "/api/calendar":
                     engine.calendar.set(d.get("url", ""))
                 elif path == "/api/remote":
-                    engine.remote.fresh = True                     # a new code; old phones stop working
+                    engine.remote.fresh = True  # a new code; old phones stop working
                 elif path == "/api/plugin":
                     return self.reply(200, {"result": engine.plugin(d), **engine.info()})
                 elif path == "/api/coach":

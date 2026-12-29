@@ -1,192 +1,118 @@
 <img src="aurora/web/logo.svg" width="96" alt="Aurora LOQ logo">
 
-# Aurora LOQ
+# Aurora LOQ: AI keyboard lighting for Windows
 
-AI lighting for Lenovo LOQ laptops with a 4-zone RGB keyboard. Everything runs on the laptop.
+[![tests](https://github.com/gokulrajs941-debug/aurora-loq/actions/workflows/test.yml/badge.svg)](https://github.com/gokulrajs941-debug/aurora-loq/actions/workflows/test.yml)
+[![windows app](https://github.com/gokulrajs941-debug/aurora-loq/actions/workflows/release.yml/badge.svg)](https://github.com/gokulrajs941-debug/aurora-loq/actions/workflows/release.yml)
 
-## Install
+My Lenovo LOQ laptop has a four-zone RGB keyboard, and I wanted it to do more than cycle through colours. Aurora LOQ is a
+Windows app that lets the lights react to music, games, typing, the weather, hand signs and plain English. The machine
+learning models run on the laptop itself, with no cloud account.
 
-1. Download [AuroraLOQ-Setup.exe](https://github.com/gokulrajs941-debug/aurora-loq/releases/latest/download/AuroraLOQ-Setup.exe)
-   and open it. Python isn't needed. Windows may warn that the publisher is unknown, because the installer isn't
-   signed with a paid certificate: choose "More info", then "Run anyway".
-2. Turn off keyboard lighting control in Lenovo Vantage or Legion Toolkit, or the two apps will fight.
+![The app's live keyboard view, running through four effects](docs/keyboard.gif)
 
-The app lives next to the clock. Click its icon to open the controls, or right-click for the lights, modes and Quit.
-It replaces an older running copy by itself and keeps your settings. Once a day it looks on GitHub for a new version
-and installs it when you aren't using the controls or a game. The switch at the bottom of the controls turns that off.
+**[Download for Windows](https://github.com/gokulrajs941-debug/aurora-loq/releases/latest/download/AuroraLOQ-Setup.exe)** ·
+[User guide](docs/GUIDE.md) · [All the code in one notebook](Aurora_LOQ.ipynb)
 
-## Start from the source files
+## What it does
 
-1. Install Python 3.11 to 3.14 from python.org if you don't have it.
-2. Turn off keyboard lighting control in Lenovo Vantage or Legion Toolkit, or the two apps will fight.
-3. Double-click `start.bat`. The first start downloads the Python packages.
+- **Follows music.** It works out the tempo and predicts the next beat, so the flash lands on time instead of late.
+- **Understands requests.** Type "rainy night in Tokyo" or "make it calmer at night" and it finds a matching look or adds
+  it to your daily schedule.
+- **Learns your taste.** Press "I like this now" and a small neural network learns which colours you like at which time.
+- **Sees hand signs.** With the webcam on, a thumbs up makes the keys brighter and a fist turns them off. The webcam stays
+  off until you switch it on.
+- **Helps during the day.** Focus timer, calendar reminders, low-battery and heat alerts, and a typing coach.
+- **Opens up to others.** You can draw effects, share them as a code, control the lights from a phone, or write a plugin
+  in Python.
 
-The app runs hidden. Closing its window leaves the lights and shortcuts working: Ctrl+Alt+O or `start.bat` opens
-the controls again, and Quit in the controls stops it.
-
-To start it hidden every time you sign in to Windows, double-click `background-on.bat` once. `background-off.bat`
-undoes that.
-
-To only look for the keyboard and change nothing: `start.bat --check`
-To try the app without touching the keyboard: `start.bat --simulate`
-
-## AI modes
-
-| Mode | What drives it |
+| Choosing a mode | Asking in plain English |
 | --- | --- |
-| Music | Finds the tempo and predicts each beat, so the flash lands on it. YAMNet, a pretrained deep network (521 sound classes), together with the key and tempo places the song between sad and happy, calm and wild, which sets the colours. |
-| Screen | K-means clustering finds the main colour in each quarter of the screen. |
-| Habits | A small neural network trained on your laptop from the looks you mark with "I like this now". |
-| Typing | Learns your normal speed online and shows how far above or below it you are, with a ripple from the side you press. |
-| Game | Your saved look for each game, or the screen's colours. Flashes on explosions (YAMNet) and pulses red when the screen's edges turn red. |
-| System | Processor, graphics, memory and battery, one zone each, from green to red. |
-| Webcam | Seven small MediaPipe networks read your expression (smile, surprise, frown, calm) and hand signs. Off until you turn it on. |
-| Sky | The real height of the sun in your town, worked out on the laptop, with the current weather from [Open-Meteo](https://open-meteo.com/) on top. |
-| App colours | A ready look for well-known programs. For others, clustering finds the main colours of the program's icon. |
-| Autopilot | Fixed rules that choose one of the modes above from the current app and sound. |
+| ![The Lights page with its AI modes](docs/lights.jpg) | ![The Helper page answering three requests](docs/helper.jpg) |
+| **Drawing an effect** | **Phone remote** |
+| ![The effect maker with a colour grid](docs/maker.jpg) | <img src="docs/phone.jpg" width="260" alt="The phone page with colours and modes"> |
 
-If the lights look dim, raise Boost and Minimum glow. The keyboard already runs at its highest hardware level,
-and white is the brightest colour it can make.
+The pictures come from the app's simulator, which shows the same colours the keyboard is sent.
 
-## Ask for lights
+## Skills and tools used
 
-Type a look such as "rainy night in Tokyo" or an order such as "music mode". MiniLM, a small language model, compares
-your words with about 50 scenes and mixes the colours of the closest ones.
+| Area | In this project |
+| --- | --- |
+| Programming | Python, JavaScript, HTML, CSS, PowerShell, object-oriented design, multithreading |
+| Machine learning | Neural network written in NumPy with backpropagation and the Adam optimiser, K-means clustering, model evaluation on held-out data |
+| Deep learning | ONNX Runtime, pretrained models (YAMNet, MiniLM, MediaPipe), TensorFlow Lite to ONNX conversion, on-device inference |
+| Natural language processing (NLP) | Sentence embeddings, semantic similarity, intent recognition, speech recognition (speech to text) |
+| Computer vision | OpenCV, hand gesture recognition, facial expression recognition, image processing |
+| Audio signal processing | Fast Fourier transform (FFT), autocorrelation, real-time beat tracking |
+| Hardware and Windows | USB HID protocol, Windows API through ctypes, system tray, global shortcuts, sensor monitoring |
+| Web and APIs | HTTP server, JSON API, server-sent events, HTML canvas, responsive design, weather and iCalendar integration |
+| Testing and delivery | Unit testing, continuous integration (CI/CD) with GitHub Actions, PyInstaller, Inno Setup, automatic updates, Git |
+| Security and privacy | Access tokens, Content Security Policy, checksum verification, local data storage |
 
-To speak instead, press "Set up voice" once (108 MB download, 124 MB on disk), then hold Ctrl+Alt+V while you talk.
-Moonshine, a small English speech model, runs on the processor. It can mishear short orders; the window shows what it
-heard.
+## How it works
 
-## Helper
+```mermaid
+flowchart LR
+    A["Inputs: sound, screen, typing, webcam, apps, sensors"] --> B["AI models and signal processing"]
+    C["Requests: text, voice, phone, schedule"] --> D["Engine, 30 frames a second"]
+    B --> D
+    D --> E["USB driver"] --> F["Keyboard"]
+    D --> G["Control window and phone page"]
+```
 
-Ordinary sentences: "make it calmer at night", "when I open Spotify, make it green", "start a 45 minute focus", "undo".
-Rules find times, amounts and app names, and MiniLM finds the nearest thing the app can do. It is not a general chatbot,
-which would need gigabytes.
+Each input has its own background thread, so a slow model never holds up the lights. The engine asks the current mode for
+four colours, smooths them, adds alerts, and sends a 33-byte message to the keyboard. If no supported keyboard is found,
+the app runs as a simulator, which is also how most of the tests run.
 
-## Pictures
+Good places to start reading:
 
-"Take colours from a picture" (or drop one on the window) clusters the picture's colours into a look. The window sends
-the app 48 x 48 colour values, never the picture itself, and nothing leaves the laptop.
+| File | What is in it |
+| --- | --- |
+| [`aurora/beat.py`](aurora/beat.py) | Beat tracking with FFT and autocorrelation |
+| [`aurora/habits.py`](aurora/habits.py) | The neural network, written without a machine learning library |
+| [`aurora/chat.py`](aurora/chat.py) | Turning a sentence into an action |
+| [`aurora/vision.py`](aurora/vision.py) | Hand and face networks |
+| [`aurora/engine.py`](aurora/engine.py) | The main loop that brings it all together |
 
-## Play
+## Test results
 
-Two games on the four zones, Reaction and Memory, and a full-screen music visualiser with three styles.
+| What was measured | Result |
+| --- | --- |
+| Automated tests | 59 tests, all passing |
+| Installer | Installed, started, updated and removed on a clean Windows machine by GitHub Actions on every push |
+| Beat timing | Typical error of 1 to 10 ms on five made-up drum tracks from 72 to 174 BPM |
+| Sound recognition (YAMNet) | About 1 ms for one second of sound |
+| Sentence understanding (MiniLM) | About 1 ms for a sentence |
+| Finding a hand or face | About 12 ms and 3 ms for a 640 x 480 picture |
+| Hand signs | Same answer as Google's MediaPipe on 5 of 6 sample photos of hands |
 
-## Effect maker and sharing
+Speed was measured on a 4-core cloud machine without a graphics chip, with pictures and sound made of random noise. You
+can repeat the timing tests with `python tools/measure.py`. Two honest limits: the 174 BPM track was read as half its speed
+(87 BPM), and real songs are harder to follow than a clean drum track.
 
-Draw an animation with up to 32 steps on a grid: one row for each zone, one column for each moment. Any look can be
-sent to a friend as a code or a small `.aurora` file. It holds colours and settings only.
+**Tried on my laptop, a Lenovo LOQ 15IRX9:** keyboard control, shortcuts, voice, describing a look,
+alerts and the focus timer. Game mode still needs a try in a real game. The newer features in version 2.4, such as the webcam, phone remote and calendar, pass their
+automated tests, but I am still trying them on the laptop.
 
-## Webcam hand signs
+## How I used AI to build it
 
-Wave for the next effect, thumb up or down for brightness, V sign for surprise colours, fist for lights off, open hand
-for lights on. Hold a sign still for a moment. They work in every mode while the webcam is on.
+I built this project with Claude, an AI assistant from Anthropic. I set the goal, chose the features and the design, tried
+the app on my own laptop, reported what didn't work and published the releases. Claude wrote most of the code and the
+tests, and the commit history shows this openly.
 
-## AI stats
+## Run it yourself
 
-Shows how long each mode ran, at what hours, and how well the habit network knows your taste. For that it hides some of
-your looks, learns from the rest, guesses the hidden ones, and compares itself with always guessing your average look.
+To use the app, download the installer above. The [user guide](docs/GUIDE.md) covers setup, shortcuts, privacy and limits.
 
-## My day
+To run it from the source code with Python 3.11 to 3.14:
 
-- **Schedule:** a profile, a mode or lights off at set times on set days.
-- **Smart sleep:** learns how long your usual pauses are and dims after a longer one. It stays on while you watch or play,
-  goes dark when Windows is locked, and uses the webcam to notice you leaving if the webcam is on.
-- **Colour vision** (in Settings): alerts, meters and AI colours that are easier to tell apart with red-green or
-  blue-yellow colour blindness.
+```
+pip install -r requirements.txt
+python run.py --simulate
+python -m unittest discover -s tests
+```
 
-## Typing coach
-
-Off until you turn it on. It counts key presses, and corrections with Backspace or Delete, to show words a minute and
-how much you keep, day by day. When you get slower and correct more than earlier in the same sitting, the keys breathe
-orange. That is a hint, not a medical measurement.
-
-## Focus timer and alerts
-
-The focus timer shows calm light that runs down zone by zone, then warm light for the break, until you stop it.
-Alerts flash the keys for heat, low battery and new notifications. Each has its own switch.
-
-There are also ten classic effects, per-zone colours, profiles, white balance and a sleep timer.
-
-## Shortcuts
-
-Hold Ctrl + Alt and press a key. They work in any app while Aurora LOQ is running.
-
-| Key | Action | Key | Action |
-| --- | --- | --- | --- |
-| L | Lights on or off | E | Next effect |
-| 1 to 5 | Autopilot, Music, Screen, Habits, Typing | R | Surprise colours |
-| + and - | Brighter, dimmer | T | I like this now |
-| 6 to 0 | Game, System, Webcam, Sky, App colours | F | Focus timer on or off |
-| V | Hold and speak | O | Open the window |
-
-## Countdown, downloads and calendar
-
-A countdown fills the keys from left to right and then celebrates. "Set a timer for 10 minutes" works too. When a
-browser download over 20 MB ends, the keys fill in green once. Browsers don't say how big a download will be, so there
-is no progress bar for them. For meetings and classes, paste your calendar's private iCal address on the My day page.
-
-## Phone remote
-
-Off until you turn it on in Settings. Scan the code with your phone while both are on the same Wi-Fi. The page is a
-separate small server that can only change lights. It asks for the random code in the address, but the connection is
-plain HTTP, so use it at home and not on public Wi-Fi. "Make a new code" locks out old phones.
-
-## Plugins
-
-An effect can be a small Python file. `plugins/comet.py` is an example with comments. Put files in
-`%LOCALAPPDATA%\AuroraLOQ\plugins` or add them on the Effect maker page. A plugin can do anything a program can, so none
-runs until you read it and turn it on, and it is off again if the file changes. To share one, send the file, or open a
-pull request that adds it to `plugins/`.
-
-## Privacy
-
-The calendar address is kept in `calendar.json` on the laptop and used only to read the calendar. Calendar events stay
-in memory. For downloads the app looks at the sizes of unfinished files in the Downloads folder.
-
-Sound, screen pictures and key presses are handled in memory and thrown away. Key presses become a zone
-number at once. Habits are stored in `%LOCALAPPDATA%\AuroraLOQ` with the time, the type of app, processor load
-and your colours. The control window works only on this laptop.
-
-Sky mode sends the town you type to Open-Meteo, then its position rounded to about 10 km. Without a town it sends
-nothing. The typing coach
-saves daily totals in `typing.json`, never which keys. The length of your pauses is kept in `pauses.json` as plain seconds. The app looks on GitHub for updates.
-
-The webcam opens only when you turn it on in the controls, and it is always off after a restart. A picture is looked at
-once in memory and thrown away. The stats are counts in `%LOCALAPPDATA%\AuroraLOQ\stats.json` and never leave the laptop.
-
-The microphone is open only while you hold the talk key or button, for 8 seconds at most, and the recording is never
-saved. For notification alerts the app reads the number of the newest notification, never its text or sender. A game's
-program name is saved only when you save a look for it.
-
-## Limits
-
-- A keyboard with only white light can't show colours. The app then runs as a simulator.
-- Per-key RGB keyboards use a different protocol and are not supported.
-- Games in exclusive fullscreen may give the Screen mode a black picture. Borderless mode works.
-
-- Low health is a guess from red screen edges, so it works only in games that show damage that way.
-- Some laptops don't give Windows a working processor temperature. System then uses load alone, and the heat alert
-  watches only the graphics chip.
-- On battery the app doesn't ask the NVIDIA chip for its temperature, because that would keep it awake.
-
-## Build the installer
-
-GitHub builds, installs and tests it on every push. Publishing a release whose tag matches `aurora/__init__.py`, such as
-`v2.0.0`, adds the installer to it a few minutes later. To build it on Windows: `pip install -r requirements.txt pyinstaller`, then
-`pyinstaller installer/aurora.spec`, then `iscc installer\aurora.iss` with Inno Setup 6.
-
-- The tempo can come out at half or double speed, and songs without a steady pulse fall back to simple bass flashes.
-- The song's mood is an estimate from a few measurements, not a judgement of the song.
-
-## Notebook
-
-`Aurora_LOQ.ipynb` holds all the code in one place, with explanations and small AI experiments. It rebuilds the
-project in a separate folder, so it never changes the app.
-
-## Tests
-
-`python -m unittest discover -s tests`
+`--simulate` shows the lights on screen and leaves your keyboard alone.
 
 ## Credits
 

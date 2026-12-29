@@ -4,6 +4,7 @@ A plugin is a program and can do anything a program can, so none runs until you
 turn it on. The permission belongs to the exact file: change one letter and it is
 off again until you allow it.
 """
+
 import hashlib
 import os
 import shutil
@@ -17,6 +18,8 @@ EXAMPLES = Path(__file__).resolve().parent.parent / "plugins"
 
 
 class Plugins:
+    """Finds plugin files and runs only the ones you allowed."""
+
     def __init__(self, folder, allowed):
         """allowed: a function that returns {file name: checksum} for the files you turned on."""
         self.folder, self.allowed = Path(folder) / "plugins", allowed
@@ -38,8 +41,15 @@ class Plugins:
         if time.monotonic() - self.looked > 2:
             self.looked, ok = time.monotonic(), self.allowed()
             try:
-                self.seen = [{"file": f.name, "on": ok.get(f.name) == self.checksum(f), "changed": f.name in ok and ok[f.name] != self.checksum(f),
-                              "error": self.errors.get(f.name, "")} for f in sorted(self.folder.glob("*.py"))[:50]]
+                self.seen = [
+                    {
+                        "file": f.name,
+                        "on": ok.get(f.name) == self.checksum(f),
+                        "changed": f.name in ok and ok[f.name] != self.checksum(f),
+                        "error": self.errors.get(f.name, ""),
+                    }
+                    for f in sorted(self.folder.glob("*.py"))[:50]
+                ]
             except OSError:
                 self.seen = []
         return self.seen
@@ -57,7 +67,7 @@ class Plugins:
         try:
             if name not in self.loaded or self.loaded[name][0] != code:
                 source = self.path(name).read_bytes()
-                if hashlib.sha256(source).hexdigest() != code:       # the file changed after you allowed it
+                if hashlib.sha256(source).hexdigest() != code:  # the file changed after you allowed it
                     return None
                 space = {"__name__": "aurora_plugin_" + name[:-3], "__file__": str(self.path(name))}
                 exec(compile(source, name, "exec"), space)
@@ -73,7 +83,7 @@ class Plugins:
             if out.shape != (4, 3) or not np.isfinite(out).all():
                 raise ValueError("it must return four colours of three numbers")
             return np.clip(out, 0, 1)
-        except BaseException as e:                                   # SystemExit too: a plugin must not stop the lights
+        except BaseException as e:  # SystemExit too: a plugin must not stop the lights
             self.errors[name], self.looked = f"{type(e).__name__}: {e}"[:200], 0.0
             return None
 

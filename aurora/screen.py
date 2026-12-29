@@ -3,6 +3,7 @@
 Averaging a picture gives grey mud. Clustering finds the real colours in each
 quarter of the screen, then the largest vivid one wins. Pictures stay in memory.
 """
+
 import threading
 import time
 
@@ -14,6 +15,7 @@ K = 4
 
 
 def kmeans(px, centers, iters=6):
+    """Group pixels by colour. Returns the group centres and their share of the picture."""
     for _ in range(iters):
         lab = ((px[:, None] - centers[None]) ** 2).sum(2).argmin(1)
         n = np.bincount(lab, minlength=len(centers))
@@ -31,6 +33,7 @@ def seed(px):
 
 
 def dominant(px):
+    """The colour that stands out most, preferring vivid ones over grey."""
     c, w = kmeans(px, seed(px))
     hi, lo = c.max(1), c.min(1)
     sat = (hi - lo) / np.maximum(hi, 1e-3)
@@ -43,7 +46,7 @@ def zones(img):
     out, detail = [], []
     for part in np.array_split(img, 4, axis=1):
         px = part.reshape(-1, 3)
-        px = px[::max(1, len(px) // 500)]
+        px = px[:: max(1, len(px) // 500)]
         best, c, w = dominant(px)
         out.append(best)
         detail.append([[*(c[i] * 255).astype(int).tolist(), round(float(w[i]), 2)] for i in range(K)])
@@ -51,6 +54,8 @@ def zones(img):
 
 
 class Watcher(threading.Thread):
+    """Takes small screenshots and follows their main colours."""
+
     def __init__(self):
         super().__init__(daemon=True)
         self.wanted, self.out, self.detail, self.error, self.ms = 0.0, np.zeros((4, 3)), [], "", 0.0
@@ -66,13 +71,14 @@ class Watcher(threading.Thread):
                 continue
             try:
                 import mss
+
                 with mss.mss() as s:
                     while time.monotonic() - self.wanted <= 2:
                         t = time.perf_counter()
                         shot = s.grab(s.monitors[1])
                         a = np.frombuffer(shot.raw, np.uint8).reshape(shot.height, shot.width, 4)
                         step = max(1, shot.height // 60)
-                        small = a[step // 2::step, ::step, 2::-1] / 255.0
+                        small = a[step // 2 :: step, ::step, 2::-1] / 255.0
                         self.out, self.detail = zones(small)
                         self.danger.update(small)
                         self.error, self.ms = "", (time.perf_counter() - t) * 1000

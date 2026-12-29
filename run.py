@@ -1,4 +1,5 @@
 """Start Aurora LOQ.  python run.py [--check | --simulate | --no-window | --quit]"""
+
 import argparse
 import json
 import os
@@ -25,13 +26,18 @@ def open_window(url):
 
 
 def data_folder():
+    """Where settings and learned habits are kept."""
     return Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "AuroraLOQ"
 
 
 def store_folders():
     """Python from the Microsoft Store keeps its apps' files in a private place. Copies started that way are there."""
     base = os.environ.get("LOCALAPPDATA")
-    return sorted(Path(base).glob("Packages/PythonSoftwareFoundation*/LocalCache/Local/AuroraLOQ")) if base else []
+    return (
+        sorted(Path(base).glob("Packages/PythonSoftwareFoundation*/LocalCache/Local/AuroraLOQ"))
+        if base
+        else []
+    )
 
 
 def call(note, path, body=b"{}"):
@@ -53,7 +59,7 @@ def stop(note, wait=10):
     end = time.monotonic() + wait
     while time.monotonic() < end:
         if not note.exists() or call(note, "/api/set") is None:
-            time.sleep(0.7)                  # it removes its note last
+            time.sleep(0.7)  # it removes its note last
             return True
         time.sleep(0.2)
     return False
@@ -63,6 +69,7 @@ def already_running(notes, show):
     """True if this version or a newer one is running. An older copy is asked to stop, so this one replaces it."""
     from aurora import VERSION
     from aurora.update import number
+
     for note in notes:
         info = call(note, "/api/set")
         if info is None:
@@ -72,7 +79,9 @@ def already_running(notes, show):
                 call(note, "/api/window")
             return True
         if not stop(note):
-            raise RuntimeError("An older Aurora LOQ is still running and didn't stop. Restart Windows, then try again.")
+            raise RuntimeError(
+                "An older Aurora LOQ is still running and didn't stop. Restart Windows, then try again."
+            )
     return False
 
 
@@ -82,7 +91,12 @@ def bring_settings(folder, others):
         return
     for old in others:
         if old.resolve() != folder.resolve() and (old / "settings.json").exists():
-            shutil.copytree(old, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("running.json", "*.tmp", "update"))
+            shutil.copytree(
+                old,
+                folder,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns("running.json", "*.tmp", "update"),
+            )
             return
 
 
@@ -91,22 +105,31 @@ def quit_all(notes):
     for note in notes:
         stop(note)
     import psutil
+
     me, end = Path(sys.executable), time.monotonic() + 10
     while getattr(sys, "frozen", False) and time.monotonic() < end:
-        same = [p for p in psutil.process_iter(["exe", "pid"]) if p.info["exe"] and Path(p.info["exe"]) == me and p.info["pid"] != os.getpid()]
+        same = [
+            p
+            for p in psutil.process_iter(["exe", "pid"])
+            if p.info["exe"] and Path(p.info["exe"]) == me and p.info["pid"] != os.getpid()
+        ]
         if not same:
             break
         time.sleep(0.3)
 
 
 def check():
+    """Look for the keyboard and report what was found, without changing any light."""
     from aurora import device
+
     found, err = device.scan()
     if err:
         print("Problem:", err)
     for d in found:
-        print(f"{d['vendor_id']:04x}:{d['product_id']:04x} usage {d['usage_page']:04x}/{d['usage']:04x} "
-              f"{d.get('product_string') or ''}")
+        print(
+            f"{d['vendor_id']:04x}:{d['product_id']:04x} usage {d['usage_page']:04x}/{d['usage']:04x} "
+            f"{d.get('product_string') or ''}"
+        )
     best = device.pick(found)
     if best:
         name = device.KNOWN.get(best["product_id"], "not on the known list")
@@ -116,10 +139,13 @@ def check():
 
 
 def main():
+    """Read the command line, make sure only one copy runs, then start the engine and the window."""
     a = argparse.ArgumentParser()
     a.add_argument("--check", action="store_true", help="look for the keyboard, change nothing")
     a.add_argument("--simulate", action="store_true", help="never touch the real keyboard")
-    a.add_argument("--no-window", action="store_true", help="run in the background without opening the controls")
+    a.add_argument(
+        "--no-window", action="store_true", help="run in the background without opening the controls"
+    )
     a.add_argument("--quit", action="store_true", help="stop the copy that is running")
     a = a.parse_args()
     if a.check:
@@ -132,6 +158,7 @@ def main():
 
     from aurora.engine import Engine
     from aurora.server import make
+
     if already_running(notes, not a.no_window):
         if sys.stdout:
             print("Aurora LOQ is already running.")
@@ -148,6 +175,7 @@ def main():
     icon = None
     if sys.platform == "win32":
         from aurora import tray
+
         icon = tray.start(engine)
     if not a.no_window:
         open_window(url)
@@ -170,4 +198,7 @@ if __name__ == "__main__":
             raise
         # Started without a console, so say what went wrong in a message box.
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, traceback.format_exc()[-1500:], "Aurora LOQ could not start", 0x10)
+
+        ctypes.windll.user32.MessageBoxW(
+            None, traceback.format_exc()[-1500:], "Aurora LOQ could not start", 0x10
+        )

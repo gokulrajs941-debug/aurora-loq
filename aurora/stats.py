@@ -1,10 +1,13 @@
 """Counts for the stats page: how long each mode ran and at what hours. Kept on this laptop only."""
+
 import json
 import time
 from pathlib import Path
 
 
 class Stats:
+    """Counts minutes for each mode and hour."""
+
     def __init__(self, folder):
         self.file = Path(folder) / "stats.json"
         self.d = {"since": time.strftime("%Y-%m-%d"), "modes": {}, "hours": [0.0] * 24, "days": {}}
@@ -42,6 +45,12 @@ class Stats:
         self.__init__(self.file.parent)
 
     def info(self, habits):
-        return {"since": self.d["since"], "modes": {k: round(v, 1) for k, v in self.d["modes"].items()},
-                "hours": [round(v, 1) for v in self.d["hours"]], "days": {k: round(v, 1) for k, v in self.d["days"].items()},
-                "guesses": [e["miss"] for e in habits.examples if "miss" in e], "check": habits.check, "examples": len(habits.examples)}
+        return {
+            "since": self.d["since"],
+            "modes": {k: round(v, 1) for k, v in self.d["modes"].items()},
+            "hours": [round(v, 1) for v in self.d["hours"]],
+            "days": {k: round(v, 1) for k, v in self.d["days"].items()},
+            "guesses": [e["miss"] for e in habits.examples if "miss" in e],
+            "check": habits.check,
+            "examples": len(habits.examples),
+        }

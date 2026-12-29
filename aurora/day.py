@@ -1,4 +1,5 @@
 """The daily schedule, and smart sleep that learns how long your pauses are."""
+
 import json
 import time
 from pathlib import Path
@@ -35,7 +36,7 @@ class Sleeper:
 
     def update(self, idle, off_after, smart=True, watching=False, face=None, locked=False):
         """How bright the keys may be, 0 to 1. face: seconds since the webcam saw one, or None without a webcam."""
-        if idle < self.last and 8 < self.last < 900:       # you came back: that was a pause, so learn from it
+        if idle < self.last and 8 < self.last < 900:  # you came back: that was a pause, so learn from it
             self.gaps = (self.gaps + [round(self.last, 1)])[-200:]
             if len(self.gaps) % 5 == 0:
                 try:

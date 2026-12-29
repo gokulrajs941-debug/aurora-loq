@@ -1,4 +1,5 @@
 """Heat, load, memory, battery and new notifications, and the alerts they cause."""
+
 import math
 import os
 import sqlite3
@@ -14,7 +15,7 @@ from . import sight
 from .effects import X, ramp
 
 WIN = sys.platform == "win32"
-HOT = {"cpu": 95, "gpu": 86}                 # degrees C, held for HOLD seconds
+HOT = {"cpu": 95, "gpu": 86}  # degrees C, held for HOLD seconds
 HOLD, REPEAT = 12, 180
 
 
@@ -24,6 +25,7 @@ class Thermal:
     def __init__(self):
         import ctypes
         from ctypes import wintypes as w
+
         self.c, self.pdh = ctypes, ctypes.WinDLL("pdh")
 
         class Value(ctypes.Structure):
@@ -31,15 +33,28 @@ class Thermal:
 
         class Item(ctypes.Structure):
             _fields_ = [("name", w.LPWSTR), ("v", Value)]
+
         self.Item, self.query, self.counter = Item, ctypes.c_void_p(), ctypes.c_void_p()
         p = ctypes.POINTER
         self.pdh.PdhOpenQueryW.argtypes = [w.LPCWSTR, ctypes.c_void_p, p(ctypes.c_void_p)]
-        self.pdh.PdhAddEnglishCounterW.argtypes = [ctypes.c_void_p, w.LPCWSTR, ctypes.c_void_p, p(ctypes.c_void_p)]
+        self.pdh.PdhAddEnglishCounterW.argtypes = [
+            ctypes.c_void_p,
+            w.LPCWSTR,
+            ctypes.c_void_p,
+            p(ctypes.c_void_p),
+        ]
         self.pdh.PdhCollectQueryData.argtypes = [ctypes.c_void_p]
-        self.pdh.PdhGetFormattedCounterArrayW.argtypes = [ctypes.c_void_p, w.DWORD, p(w.DWORD), p(w.DWORD), ctypes.c_void_p]
+        self.pdh.PdhGetFormattedCounterArrayW.argtypes = [
+            ctypes.c_void_p,
+            w.DWORD,
+            p(w.DWORD),
+            p(w.DWORD),
+            ctypes.c_void_p,
+        ]
         self.DWORD = w.DWORD
         if self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.query)) or self.pdh.PdhAddEnglishCounterW(
-                self.query, r"\Thermal Zone Information(*)\Temperature", None, ctypes.byref(self.counter)):
+            self.query, r"\Thermal Zone Information(*)\Temperature", None, ctypes.byref(self.counter)
+        ):
             raise OSError("no temperature counter")
 
     def read(self):
@@ -77,14 +92,19 @@ class Moving:
 
 
 class Gpu:
+    """Temperature and load of an NVIDIA chip."""
+
     def __init__(self):
         import pynvml
+
         pynvml.nvmlInit()
         self.n, self.h = pynvml, pynvml.nvmlDeviceGetHandleByIndex(0)
 
     def read(self):
-        return (self.n.nvmlDeviceGetTemperature(self.h, self.n.NVML_TEMPERATURE_GPU),
-                self.n.nvmlDeviceGetUtilizationRates(self.h).gpu / 100)
+        return (
+            self.n.nvmlDeviceGetTemperature(self.h, self.n.NVML_TEMPERATURE_GPU),
+            self.n.nvmlDeviceGetUtilizationRates(self.h).gpu / 100,
+        )
 
     def close(self):
         self.n.nvmlShutdown()
@@ -113,12 +133,16 @@ class Alerts:
         self.now_showing, self.began, self.until = kind, now, now + seconds
 
     def check(self, r, now, on, focused=False):
+        """Start an alert if a new reading calls for one."""
         if on["alert_heat"]:
             for part, limit in HOT.items():
                 t = r.get(part + "_temp")
                 if t is None or t < limit:
                     self.hot_since.pop(part, None)
-                elif now - self.hot_since.setdefault(part, now) >= HOLD and now - self.told.get(part, -1e9) > REPEAT:
+                elif (
+                    now - self.hot_since.setdefault(part, now) >= HOLD
+                    and now - self.told.get(part, -1e9) > REPEAT
+                ):
                     self.told[part] = now
                     self.show("heat", now, 4)
         b = r.get("battery")
@@ -131,7 +155,13 @@ class Alerts:
                     self.show("battery", now, 5)
         note = r.get("note")
         if note is not None:
-            if self.note is not None and note > self.note and on["alert_notify"] and not focused and now >= self.until:
+            if (
+                self.note is not None
+                and note > self.note
+                and on["alert_notify"]
+                and not focused
+                and now >= self.until
+            ):
                 self.show("notify", now, 1.6)
             self.note = note
 
@@ -142,23 +172,27 @@ class Alerts:
             return None
         t = now - self.began
         if self.now_showing == "notify":
-            a = np.exp(-(((X * 1.6 - 0.2) - (t * 1.5 - 0.5)) / 0.28) ** 2)
+            a = np.exp(-((((X * 1.6 - 0.2) - (t * 1.5 - 0.5)) / 0.28) ** 2))
             return np.tile(colors["note"], (4, 1)), a
-        if self.now_showing == "heat":              # a slow glow from the middle outwards
+        if self.now_showing == "heat":  # a slow glow from the middle outwards
             a = 0.5 - 0.5 * np.cos((t - np.abs(X - 0.5) * 0.5) * math.tau)
             return np.tile(colors["heat"], (4, 1)), a
-        if self.now_showing == "download":          # fills from the left, then fades
-            return np.tile(colors["load"][0], (4, 1)), np.clip(t * 4 - np.arange(4), 0, 1) * min(1, max(0, (4 - t) / 1.5))
-        if self.now_showing == "event":             # the outer and inner zones take turns
+        if self.now_showing == "download":  # fills from the left, then fades
+            return np.tile(colors["load"][0], (4, 1)), np.clip(t * 4 - np.arange(4), 0, 1) * min(
+                1, max(0, (4 - t) / 1.5)
+            )
+        if self.now_showing == "event":  # the outer and inner zones take turns
             a = 0.5 - 0.5 * math.cos(t * math.tau / 1.6)
-            return np.tile([.65, .1, 1], (4, 1)), np.array([a, 1 - a, 1 - a, a])
-        if self.now_showing == "tired":             # slow breathing, like a yawn
-            return np.tile([1, .4, .05], (4, 1)), np.full(4, 0.5 - 0.5 * math.cos(t * math.tau / 4))
-        a = np.full(4, 1.0 if t % 1.25 < 0.18 or 0.32 < t % 1.25 < 0.5 else 0.0)      # two short blinks
+            return np.tile([0.65, 0.1, 1], (4, 1)), np.array([a, 1 - a, 1 - a, a])
+        if self.now_showing == "tired":  # slow breathing, like a yawn
+            return np.tile([1, 0.4, 0.05], (4, 1)), np.full(4, 0.5 - 0.5 * math.cos(t * math.tau / 4))
+        a = np.full(4, 1.0 if t % 1.25 < 0.18 or 0.32 < t % 1.25 < 0.5 else 0.0)  # two short blinks
         return np.tile(colors["battery"], (4, 1)), a
 
 
 class Monitor(threading.Thread):
+    """Reads the laptop's sensors in the background."""
+
     def __init__(self, settings, focused):
         super().__init__(daemon=True)
         self.settings, self.focused, self.wanted = settings, focused, 0.0
@@ -166,9 +200,14 @@ class Monitor(threading.Thread):
         self.gpu_retry, self.moving, self.also = 0.0, Moving(), lambda now: None
 
     def read(self):
+        """One set of readings. Anything missing is left out."""
         b = psutil.sensors_battery()
-        r = {"cpu": psutil.cpu_percent() / 100, "memory": psutil.virtual_memory().percent / 100,
-             "battery": round(b.percent) if b else None, "plugged": bool(b and b.power_plugged)}
+        r = {
+            "cpu": psutil.cpu_percent() / 100,
+            "memory": psutil.virtual_memory().percent / 100,
+            "battery": round(b.percent) if b else None,
+            "plugged": bool(b and b.power_plugged),
+        }
         try:
             r["cpu_temp"] = self.moving(self.thermal.read()) if self.thermal else None
         except Exception:
@@ -222,7 +261,15 @@ class Monitor(threading.Thread):
         r = self.now
         heat = lambda load, temp: max(load or 0, ((temp or 0) - 45) / 50)
         battery = r.get("battery")
-        v = np.clip([heat(r.get("cpu"), r.get("cpu_temp")), heat(r.get("gpu"), r.get("gpu_temp")),
-                     r.get("memory") or 0, 1 - (100 if battery is None else battery) / 100], 0, 1)
+        v = np.clip(
+            [
+                heat(r.get("cpu"), r.get("cpu_temp")),
+                heat(r.get("gpu"), r.get("gpu_temp")),
+                r.get("memory") or 0,
+                1 - (100 if battery is None else battery) / 100,
+            ],
+            0,
+            1,
+        )
         load = sight.SETS[self.settings["sight"]]["load"]
         return ramp(load + load[-1:], v * 0.6)

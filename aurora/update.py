@@ -3,6 +3,7 @@
 Only the installed Windows app replaces itself. The download must match the
 checksum that GitHub publishes for it, or it is thrown away.
 """
+
 import hashlib
 import json
 import re
@@ -32,14 +33,25 @@ def parse(release):
     for a in release.get("assets", []):
         kind, _, digest = (a.get("digest") or "").partition(":")
         url = a.get("browser_download_url", "")
-        if a.get("name") == SETUP and kind == "sha256" and len(digest) == 64 \
-                and url.startswith(f"https://github.com/{REPO}/releases/download/"):
-            return {"version": release["tag_name"].lstrip("v"), "url": url, "sha256": digest.lower(),
-                    "size": a.get("size") or 0, "page": f"https://github.com/{REPO}/releases/latest"}
+        if (
+            a.get("name") == SETUP
+            and kind == "sha256"
+            and len(digest) == 64
+            and url.startswith(f"https://github.com/{REPO}/releases/download/")
+        ):
+            return {
+                "version": release["tag_name"].lstrip("v"),
+                "url": url,
+                "sha256": digest.lower(),
+                "size": a.get("size") or 0,
+                "page": f"https://github.com/{REPO}/releases/latest",
+            }
     return None
 
 
 class Updater(threading.Thread):
+    """Looks for new releases on GitHub and installs them."""
+
     def __init__(self, engine):
         super().__init__(daemon=True)
         self.engine, self.state, self.error, self.found, self.progress = engine, "idle", "", None, 0.0
@@ -50,7 +62,9 @@ class Updater(threading.Thread):
             return
         try:
             self.state, self.error = "checking", ""
-            r = urllib.request.Request(LATEST, headers={"Accept": "application/vnd.github+json", "User-Agent": "aurora-loq"})
+            r = urllib.request.Request(
+                LATEST, headers={"Accept": "application/vnd.github+json", "User-Agent": "aurora-loq"}
+            )
             with urllib.request.urlopen(r, timeout=20) as f:
                 found = parse(json.load(f))
             self.found = found if found and number(found["version"]) > number(VERSION) else None
@@ -77,6 +91,7 @@ class Updater(threading.Thread):
         return file
 
     def install(self, show=False):
+        """Download the installer, check its SHA-256 checksum and start it."""
         if not INSTALLED:
             raise ValueError("This copy runs from its source files. Get the installer from the GitHub page.")
         if not self.found or not self.lock.acquire(blocking=False):
@@ -86,8 +101,11 @@ class Updater(threading.Thread):
             file = self.download()
             self.state = "installing"
             # The installer asks this copy to stop, replaces it and starts the new one.
-            subprocess.Popen([str(file), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/show={int(show)}"],
-                             creationflags=0x00000008, close_fds=True)
+            subprocess.Popen(
+                [str(file), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/show={int(show)}"],
+                creationflags=0x00000008,
+                close_fds=True,
+            )
             self.engine.save()
         except Exception as e:
             self.state, self.error = "available", f"Update failed: {e}"
@@ -96,13 +114,18 @@ class Updater(threading.Thread):
 
     def quiet_moment(self):
         e = self.engine
-        return e.sensor.app != "game" and not e.focus.phase and not e.viewers and e.voice.state in ("ready", "missing")
+        return (
+            e.sensor.app != "game"
+            and not e.focus.phase
+            and not e.viewers
+            and e.voice.state in ("ready", "missing")
+        )
 
     def run(self):
         next_look = time.monotonic() + 60
         while self.engine.running:
             time.sleep(5)
-            if not self.engine.s["auto_update"]:
+            if not self.engine.settings["auto_update"]:
                 continue
             if time.monotonic() > next_look:
                 next_look = time.monotonic() + 24 * 3600
@@ -111,6 +134,12 @@ class Updater(threading.Thread):
                 self.install()
 
     def info(self):
-        return {"version": VERSION, "state": self.state, "error": self.error, "progress": round(self.progress, 2),
-                "found": self.found and self.found["version"], "page": f"https://github.com/{REPO}/releases/latest",
-                "installed": INSTALLED}
+        return {
+            "version": VERSION,
+            "state": self.state,
+            "error": self.error,
+            "progress": round(self.progress, 2),
+            "found": self.found and self.found["version"],
+            "page": f"https://github.com/{REPO}/releases/latest",
+            "installed": INSTALLED,
+        }

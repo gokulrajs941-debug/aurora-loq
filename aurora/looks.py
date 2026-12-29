@@ -1,4 +1,5 @@
 """Animations from the effect maker, and share codes for sending a look to a friend."""
+
 import base64
 import json
 import zlib
@@ -15,6 +16,7 @@ def play(a, t):
 
 
 def share(name, look):
+    """Pack a look into a short text code."""
     raw = json.dumps({"name": name, **look}, separators=(",", ":")).encode()
     return "AURORA1." + base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode().rstrip("=")
 
@@ -25,7 +27,9 @@ def unshare(code):
     if not code.startswith("AURORA1.") or len(code) > 20000:
         raise ValueError("That isn't an Aurora look. A code starts with AURORA1.")
     try:
-        raw = zlib.decompressobj().decompress(base64.urlsafe_b64decode(code[8:] + "=" * (-len(code[8:]) % 4)), 200000)
+        raw = zlib.decompressobj().decompress(
+            base64.urlsafe_b64decode(code[8:] + "=" * (-len(code[8:]) % 4)), 200000
+        )
         d = json.loads(raw)
         return str(d.pop("name")).strip()[:40] or "Shared look", d
     except (ValueError, KeyError, TypeError, AttributeError, zlib.error):

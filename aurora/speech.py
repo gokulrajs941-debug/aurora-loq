@@ -5,6 +5,7 @@ words on this laptop. Its files (108 MB to download, 124 MB on disk) come from
 the sherpa-onnx project the first time you turn voice on. Recordings stay in
 memory and are thrown away once read.
 """
+
 import hashlib
 import shutil
 import tarfile
@@ -19,17 +20,29 @@ from .audio import to_rate
 
 URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2"
 SHA256 = "d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2"
-FILES = ["preprocess.onnx", "encode.int8.onnx", "uncached_decode.int8.onnx", "cached_decode.int8.onnx", "tokens.txt", "LICENSE"]
-LONGEST = 8                      # seconds of speech
+FILES = [
+    "preprocess.onnx",
+    "encode.int8.onnx",
+    "uncached_decode.int8.onnx",
+    "cached_decode.int8.onnx",
+    "tokens.txt",
+    "LICENSE",
+]
+LONGEST = 8  # seconds of speech
 
 
 class Recogniser:
+    """Moonshine tiny, a small English speech model."""
+
     def __init__(self, folder):
         import onnxruntime as ort
+
         o = ort.SessionOptions()
         o.intra_op_num_threads = 4
         self.prep, self.enc, self.first, self.next = (
-            ort.InferenceSession(str(Path(folder) / f), o, providers=["CPUExecutionProvider"]) for f in FILES[:4])
+            ort.InferenceSession(str(Path(folder) / f), o, providers=["CPUExecutionProvider"])
+            for f in FILES[:4]
+        )
         self.words = {}
         for line in (Path(folder) / "tokens.txt").read_text("utf-8").splitlines():
             word, _, i = line.rpartition("\t")
@@ -45,7 +58,9 @@ class Recogniser:
         out, state, token = [], None, 1
         for n in range(1, int(len(wave16k) / 16000 * 6) + 3):
             t, size = np.array([[token]], np.int32), np.array([n], np.int32)
-            logits, *state = self.run(self.first, t, x, size) if state is None else self.run(self.next, t, x, size, *state)
+            logits, *state = (
+                self.run(self.first, t, x, size) if state is None else self.run(self.next, t, x, size, *state)
+            )
             token = int(logits[0, -1].argmax())
             if token == 2:
                 break
@@ -53,6 +68,7 @@ class Recogniser:
         return self.text(out)
 
     def text(self, ids):
+        """Join word pieces into a sentence."""
         raw = b""
         for w in (self.words.get(i, "") for i in ids):
             if w.startswith("<0x") and w.endswith(">"):
@@ -63,6 +79,8 @@ class Recogniser:
 
 
 class Voice:
+    """Installs the speech model, records while you hold the key, and passes on the text."""
+
     def __init__(self, folder, on_text):
         self.folder, self.on_text = Path(folder) / "speech", on_text
         self.state = "ready" if self.installed() else "missing"
@@ -99,7 +117,7 @@ class Voice:
             if digest.hexdigest() != SHA256:
                 raise OSError("the download was damaged, please try again")
             with tarfile.open(archive, "r:bz2") as t:
-                for m in t:                       # copy the known files only, by plain name
+                for m in t:  # copy the known files only, by plain name
                     name = m.name.rsplit("/", 1)[-1]
                     if m.isfile() and name in FILES and m.name.count("/") == 1:
                         with open(self.folder / name, "wb") as f:
@@ -120,19 +138,27 @@ class Voice:
                 return False
             try:
                 import pyaudiowpatch as pa
+
                 self.pa = pa.PyAudio()
                 d = self.pa.get_default_input_device_info()
                 self.rate, self.parts = int(d["defaultSampleRate"]), []
 
                 def cb(data, n, info, status):
                     x = np.frombuffer(data, np.float32)
-                    self.level = float(np.sqrt((x ** 2).mean()))
+                    self.level = float(np.sqrt((x**2).mean()))
                     if sum(map(len, self.parts)) < self.rate * LONGEST:
                         self.parts.append(x)
                     return None, pa.paContinue
 
-                self.stream = self.pa.open(format=pa.paFloat32, channels=1, rate=self.rate, input=True,
-                                           input_device_index=d["index"], frames_per_buffer=1024, stream_callback=cb)
+                self.stream = self.pa.open(
+                    format=pa.paFloat32,
+                    channels=1,
+                    rate=self.rate,
+                    input=True,
+                    input_device_index=d["index"],
+                    frames_per_buffer=1024,
+                    stream_callback=cb,
+                )
                 self.state, self.error, self.started = "listening", "", time.monotonic()
                 threading.Thread(target=self._limit, args=(self.started,), daemon=True).start()
                 return True
@@ -148,6 +174,7 @@ class Voice:
             self.stop()
 
     def _close(self):
+        """Close the microphone."""
         for f in (lambda: self.stream.close(), lambda: self.pa.terminate()):
             try:
                 f()
@@ -182,5 +209,11 @@ class Voice:
             self.state = "ready"
 
     def info(self):
-        return {"state": self.state, "progress": round(self.progress, 2), "heard": self.heard,
-                "answer": self.answer, "error": self.error, "level": round(min(1, self.level * 8), 2)}
+        return {
+            "state": self.state,
+            "progress": round(self.progress, 2),
+            "heard": self.heard,
+            "answer": self.answer,
+            "error": self.error,
+            "level": round(min(1, self.level * 8), 2),
+        }

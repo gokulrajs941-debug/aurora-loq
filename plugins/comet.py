@@ -6,6 +6,7 @@ A plugin needs a NAME and a function colors(t, zones, info).
   info   {"cpu": 0..1, "beat": 0..1, "bands": four numbers 0..1, "hour": 0..24}
 It returns four colours, left to right. It runs 30 times a second, so keep it quick.
 """
+
 import math
 
 NAME = "Comet"

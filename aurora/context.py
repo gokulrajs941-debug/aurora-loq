@@ -1,5 +1,6 @@
 """What the habit model knows about the moment. Window titles and keys are never kept. A
 program's name is saved only when you save a look for a game."""
+
 import ctypes
 import math
 import sys
@@ -17,12 +18,13 @@ NAMES = {
     "office": "winword excel powerpnt onenote acrobat notepad outlook olk",
 }
 LOOKUP = {n: k for k, v in NAMES.items() for n in v.split()}
-PATHS = {}                                  # program name -> file, for its icon. Memory only.
+PATHS = {}  # program name -> file, for its icon. Memory only.
 SIZE = 6 + 3 + len(APPS)
 WIN = sys.platform == "win32"
 
 if WIN:
     from ctypes import wintypes as w
+
     U, K = ctypes.windll.user32, ctypes.windll.kernel32
     U.GetForegroundWindow.restype = w.HWND
     U.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
@@ -35,6 +37,7 @@ if WIN:
 
 
 def idle_seconds():
+    """Seconds since the last key press or mouse move."""
     if not WIN:
         return 0.0
     i = LASTINPUT(ctypes.sizeof(LASTINPUT), 0)
@@ -73,11 +76,14 @@ def foreground(previous=("other", "")):
 
 
 class Sensor:
+    """Notices the time, the kind of app in front, processor load and activity."""
+
     def __init__(self):
         self.cpu, self.active, self.app, self.battery, self.next = 0.0, 0.0, "other", False, 0.0
         self.exe, self.known_games, self.locked = "", {}, False
 
     def update(self):
+        """Take a new reading twice a second."""
         now = time.monotonic()
         if now < self.next:
             return
@@ -88,7 +94,7 @@ class Sensor:
         self.locked = exe == "lockapp"
         if not self.locked:
             self.app, self.exe = app, exe
-        if self.exe in self.known_games:          # you saved a look for it
+        if self.exe in self.known_games:  # you saved a look for it
             self.app = "game"
         try:
             b = psutil.sensors_battery()
@@ -98,12 +104,28 @@ class Sensor:
 
     def snapshot(self):
         t = time.localtime()
-        return {"hour": t.tm_hour + t.tm_min / 60, "day": t.tm_wday, "cpu": round(self.cpu, 3),
-                "active": round(self.active, 3), "battery": self.battery, "app": self.app}
+        return {
+            "hour": t.tm_hour + t.tm_min / 60,
+            "day": t.tm_wday,
+            "cpu": round(self.cpu, 3),
+            "active": round(self.active, 3),
+            "battery": self.battery,
+            "app": self.app,
+        }
 
 
 def vector(c):
+    """Turn a reading into the numbers the habit network learns from."""
     h, d = c["hour"] * math.tau / 24, c["day"] * math.tau / 7
-    return [math.sin(h), math.cos(h), math.sin(2 * h), math.cos(2 * h),
-            0.5 * math.sin(d), 0.5 * math.cos(d), c["cpu"], c["active"], float(c["battery"]),
-            *[float(c["app"] == a) for a in APPS]]
+    return [
+        math.sin(h),
+        math.cos(h),
+        math.sin(2 * h),
+        math.cos(2 * h),
+        0.5 * math.sin(d),
+        0.5 * math.cos(d),
+        c["cpu"],
+        c["active"],
+        float(c["battery"]),
+        *[float(c["app"] == a) for a in APPS],
+    ]
