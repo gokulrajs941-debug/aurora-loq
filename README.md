@@ -79,7 +79,8 @@ program name is saved only when you save a look for it.
 - Games in exclusive fullscreen may give the Screen mode a black picture. Borderless mode works.
 
 - Low health is a guess from red screen edges, so it works only in games that show damage that way.
-- Some laptops don't report the processor's temperature to Windows. System then uses load alone.
+- Some laptops don't give Windows a working processor temperature. System then uses load alone, and the heat alert
+  watches only the graphics chip.
 - On battery the app doesn't ask the NVIDIA chip for its temperature, because that would keep it awake.
 
 ## Notebook

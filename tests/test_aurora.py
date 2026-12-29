@@ -286,6 +286,10 @@ class NewSenses(unittest.TestCase):
         self.assertIsNone(go(50, note=7)); self.assertEqual(go(51, note=8), "notify"); self.assertIsNone(go(52, note=8))
         c, s = a.overlay(a.began) or (np.zeros((4, 3)), np.zeros(4)); self.assertEqual((c.shape, s.shape), ((4, 3), (4,)))
 
+    def test_a_stuck_thermometer_is_ignored(self):
+        m = system.Moving()
+        self.assertEqual([m(28), m(28), m(None), m(61), m(28)], [None, None, None, 61, 28])
+
     def test_focus_cycle(self):
         f = focus.Focus(); f.start(25, 5); t = f.began
         self.assertGreater(f.colors(t + 10)[3].sum(), 0.5); self.assertLess(f.colors(t + 1400)[3].sum(), 0.2)

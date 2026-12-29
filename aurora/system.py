@@ -60,6 +60,21 @@ class Thermal:
         return max(t) if t else None
 
 
+class Moving:
+    """Some laptops report one fixed temperature for ever. Believe a sensor only once it has moved."""
+
+    def __init__(self):
+        self.first, self.real = None, False
+
+    def __call__(self, v):
+        if v is None:
+            return None
+        if self.first is None:
+            self.first = v
+        self.real = self.real or abs(v - self.first) >= 1
+        return v if self.real else None
+
+
 class Gpu:
     def __init__(self):
         import pynvml
@@ -137,14 +152,14 @@ class Monitor(threading.Thread):
         super().__init__(daemon=True)
         self.settings, self.focused, self.wanted = settings, focused, 0.0
         self.now, self.alerts, self.gpu, self.thermal = {}, Alerts(), None, None
-        self.gpu_retry = 0.0
+        self.gpu_retry, self.moving = 0.0, Moving()
 
     def read(self):
         b = psutil.sensors_battery()
         r = {"cpu": psutil.cpu_percent() / 100, "memory": psutil.virtual_memory().percent / 100,
              "battery": round(b.percent) if b else None, "plugged": bool(b and b.power_plugged)}
         try:
-            r["cpu_temp"] = self.thermal.read() if self.thermal else None
+            r["cpu_temp"] = self.moving(self.thermal.read()) if self.thermal else None
         except Exception:
             r["cpu_temp"] = None
         # Asking an NVIDIA chip for its temperature keeps it awake, so on battery it is left alone.
