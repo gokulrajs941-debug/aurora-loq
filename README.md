@@ -96,8 +96,8 @@ program name is saved only when you save a look for it.
 
 ## Build the installer
 
-GitHub builds, installs and tests it on every push, and publishes it for a tag such as `v2.0.0` that matches
-`aurora/__init__.py`. To build it on Windows: `pip install -r requirements.txt pyinstaller`, then
+GitHub builds, installs and tests it on every push. Publishing a release whose tag matches `aurora/__init__.py`, such as
+`v2.0.0`, adds the installer to it a few minutes later. To build it on Windows: `pip install -r requirements.txt pyinstaller`, then
 `pyinstaller installer/aurora.spec`, then `iscc installer\aurora.iss` with Inno Setup 6.
 
 ## Notebook
